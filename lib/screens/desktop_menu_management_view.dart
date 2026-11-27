@@ -51,6 +51,17 @@ class _DesktopMenuManagementViewState extends State<DesktopMenuManagementView> {
         _categories = categories;
         _printers = printers;
         _menuItems = menu;
+
+        // Reset dropdown selections if their referenced item was deleted
+        if (_selectedPrinterForCat != null &&
+            !_printers.any((p) => (p['id'] ?? p['printer_id']) == _selectedPrinterForCat)) {
+          _selectedPrinterForCat = null;
+        }
+        if (_selectedCatForItem != null &&
+            !_categories.any((c) => (c['id'] ?? c['category_id']) == _selectedCatForItem)) {
+          _selectedCatForItem = null;
+        }
+
         _isLoading = false;
       });
     } catch (e) {
@@ -80,7 +91,27 @@ class _DesktopMenuManagementViewState extends State<DesktopMenuManagementView> {
     }
   }
 
-  Future<void> _deleteCategory(int catId) async {
+  Future<void> _confirmDeleteCategory(int catId, String catName) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Category?'),
+        content: Text(
+          'Deleting "$catName" will also remove all menu items assigned to this category. Continue?',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+
     try {
       final success = await ApiService.deleteCategory(catId);
       if (success) {
@@ -98,7 +129,7 @@ class _DesktopMenuManagementViewState extends State<DesktopMenuManagementView> {
     final String ingredients = _itemIngredientsCtrl.text.trim();
 
     if (name.isEmpty || price <= 0 || _selectedCatForItem == null) {
-      _showSnackBar('Please fill in Item Name, Price, and select a Category', isError: true);
+      _showSnackBar('Please fill in Item Name, valid Price, and select a Category', isError: true);
       return;
     }
 
@@ -114,7 +145,7 @@ class _DesktopMenuManagementViewState extends State<DesktopMenuManagementView> {
         _itemPriceCtrl.clear();
         _itemIngredientsCtrl.clear();
         setState(() => _selectedCatForItem = null);
-        _showSnackBar('Menu Item "$name" added!');
+        _showSnackBar('Menu Item "$name" added! Click "Edit / Recipe" to link inventory.');
         _loadMenuData();
       }
     } catch (e) {
@@ -122,7 +153,25 @@ class _DesktopMenuManagementViewState extends State<DesktopMenuManagementView> {
     }
   }
 
-  Future<void> _deleteMenuItem(int itemId) async {
+  Future<void> _confirmDeleteMenuItem(int itemId, String itemName) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Menu Item?'),
+        content: Text('Are you sure you want to delete "$itemName"?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+
     try {
       final success = await ApiService.deleteMenuItem(itemId);
       if (success) {
@@ -134,19 +183,24 @@ class _DesktopMenuManagementViewState extends State<DesktopMenuManagementView> {
     }
   }
 
-  // --- EDIT MENU ITEM & RECIPE BUILDER DIALOG ---
   void _showEditItemDialog(Map<String, dynamic> item) {
+    bool dishSaved = false;
     showDialog(
       context: context,
       builder: (ctx) => _EditMenuItemDialog(
         item: item,
         categories: _categories,
         onSaved: () {
-          _loadMenuData();
-          _showSnackBar('Dish and recipe updated!');
+          dishSaved = true;
         },
       ),
-    );
+    ).then((_) {
+      // Always refresh menu margins in case recipe ingredients were added/removed
+      _loadMenuData();
+      if (dishSaved) {
+        _showSnackBar('Dish and recipe updated!');
+      }
+    });
   }
 
   void _showSnackBar(String text, {bool isError = false}) {
@@ -174,21 +228,31 @@ class _DesktopMenuManagementViewState extends State<DesktopMenuManagementView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Create Category & Assign Printer', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                  const Text(
+                    'Create Category & Assign Printer',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
                   const SizedBox(height: 16),
                   Row(
                     children: [
                       Expanded(
                         child: TextField(
                           controller: _catNameCtrl,
-                          decoration: const InputDecoration(labelText: 'Category Name', hintText: 'e.g. Appetizers', border: OutlineInputBorder()),
+                          decoration: const InputDecoration(
+                            labelText: 'Category Name',
+                            hintText: 'e.g. Appetizers',
+                            border: OutlineInputBorder(),
+                          ),
                         ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: DropdownButtonFormField<int>(
                           value: _selectedPrinterForCat,
-                          decoration: const InputDecoration(labelText: 'Target Station Printer', border: OutlineInputBorder()),
+                          decoration: const InputDecoration(
+                            labelText: 'Target Station Printer',
+                            border: OutlineInputBorder(),
+                          ),
                           items: _printers.map<DropdownMenuItem<int>>((printer) {
                             final int id = printer['id'] ?? printer['printer_id'];
                             final String name = printer['name'] ?? printer['printer_name'] ?? 'Printer $id';
@@ -226,15 +290,23 @@ class _DesktopMenuManagementViewState extends State<DesktopMenuManagementView> {
                         flex: 2,
                         child: TextField(
                           controller: _itemNameCtrl,
-                          decoration: const InputDecoration(labelText: 'Item Name', hintText: 'e.g. Garlic Bread', border: OutlineInputBorder()),
+                          decoration: const InputDecoration(
+                            labelText: 'Item Name',
+                            hintText: 'e.g. Garlic Bread',
+                            border: OutlineInputBorder(),
+                          ),
                         ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: TextField(
                           controller: _itemPriceCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(labelText: 'Price (\$)', hintText: '8.50', border: OutlineInputBorder()),
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(
+                            labelText: 'Price (\$)',
+                            hintText: '8.50',
+                            border: OutlineInputBorder(),
+                          ),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -256,7 +328,11 @@ class _DesktopMenuManagementViewState extends State<DesktopMenuManagementView> {
                   const SizedBox(height: 12),
                   TextField(
                     controller: _itemIngredientsCtrl,
-                    decoration: const InputDecoration(labelText: 'Ingredients (Optional)', hintText: 'e.g. Bread, Garlic, Butter', border: OutlineInputBorder()),
+                    decoration: const InputDecoration(
+                      labelText: 'Kitchen Prep Note / Description (Optional)',
+                      hintText: 'e.g. Bread, Garlic, Butter',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
                   const SizedBox(height: 16),
                   ElevatedButton(
@@ -274,81 +350,139 @@ class _DesktopMenuManagementViewState extends State<DesktopMenuManagementView> {
           const Text('Active Categories', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
           const SizedBox(height: 12),
           Card(
-            child: SizedBox(
-              width: double.infinity,
-              child: DataTable(
-                columns: const [
-                  DataColumn(label: Text('Category ID')),
-                  DataColumn(label: Text('Name')),
-                  DataColumn(label: Text('Routed Printer')),
-                  DataColumn(label: Text('Actions')),
-                ],
-                rows: _categories.map((cat) {
-                  final int catId = cat['id'] ?? cat['category_id'];
-                  return DataRow(cells: [
-                    DataCell(Text('$catId')),
-                    DataCell(Text(cat['name'] ?? cat['category_name'] ?? '')),
-                    DataCell(Text(cat['printer_name'] ?? 'Kitchen Printer', style: const TextStyle(color: Colors.blue))),
-                    DataCell(
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
-                        onPressed: () => _deleteCategory(catId),
-                        icon: const Icon(Icons.delete, size: 16),
-                        label: const Text('Delete'),
-                      ),
-                    ),
-                  ]);
-                }).toList(),
+            child: LayoutBuilder(
+              builder: (context, constraints) => SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minWidth: constraints.maxWidth),
+                  child: DataTable(
+                    columns: const [
+                      DataColumn(label: Text('Category ID', style: TextStyle(fontWeight: FontWeight.bold))),
+                      DataColumn(label: Text('Name', style: TextStyle(fontWeight: FontWeight.bold))),
+                      DataColumn(label: Text('Routed Printer', style: TextStyle(fontWeight: FontWeight.bold))),
+                      DataColumn(label: Text('Actions', style: TextStyle(fontWeight: FontWeight.bold))),
+                    ],
+                    rows: _categories.map((cat) {
+                      final int catId = cat['id'] ?? cat['category_id'];
+                      final String catName = cat['name'] ?? cat['category_name'] ?? '';
+                      return DataRow(cells: [
+                        DataCell(Text('$catId')),
+                        DataCell(Text(catName, style: const TextStyle(fontWeight: FontWeight.w600))),
+                        DataCell(Text(cat['printer_name'] ?? 'Kitchen Printer', style: const TextStyle(color: Colors.blue))),
+                        DataCell(
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+                            onPressed: () => _confirmDeleteCategory(catId, catName),
+                            icon: const Icon(Icons.delete, size: 16),
+                            label: const Text('Delete'),
+                          ),
+                        ),
+                      ]);
+                    }).toList(),
+                  ),
+                ),
               ),
             ),
           ),
           const SizedBox(height: 24),
 
-          // 4. CURRENT MENU ITEMS TABLE
-          const Text('Current Menu Items', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          // 4. CURRENT MENU ITEMS & PROFITABILITY TABLE
+          const Text(
+            'Current Menu Items & Food-Cost Margins',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
           const SizedBox(height: 12),
           Card(
-            child: SizedBox(
-              width: double.infinity,
-              child: DataTable(
-                columns: const [
-                  DataColumn(label: Text('Item ID')),
-                  DataColumn(label: Text('Name')),
-                  DataColumn(label: Text('Price')),
-                  DataColumn(label: Text('Category')),
-                  DataColumn(label: Text('Routed Printer')),
-                  DataColumn(label: Text('Actions')),
-                ],
-                rows: _menuItems.map((item) {
-                  final int itemId = item['item_id'] ?? item['id'];
-                  final double price = double.tryParse((item['price'] ?? 0.0).toString()) ?? 0.0;
-                  return DataRow(cells: [
-                    DataCell(Text('$itemId')),
-                    DataCell(Text(item['item_name'] ?? item['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold))),
-                    DataCell(Text('\$${price.toStringAsFixed(2)}')),
-                    DataCell(Text(item['category_name'] ?? '')),
-                    DataCell(Text(item['printer_name'] ?? 'Kitchen Printer', style: const TextStyle(color: Colors.blue))),
-                    DataCell(
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          TextButton.icon(
-                            onPressed: () => _showEditItemDialog(item),
-                            icon: const Icon(Icons.edit, size: 18, color: Colors.blue),
-                            label: const Text('Edit', style: TextStyle(color: Colors.blue)),
+            child: LayoutBuilder(
+              builder: (context, constraints) => SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minWidth: constraints.maxWidth),
+                  child: DataTable(
+                    columns: const [
+                      DataColumn(label: Text('Name', style: TextStyle(fontWeight: FontWeight.bold))),
+                      DataColumn(label: Text('Category', style: TextStyle(fontWeight: FontWeight.bold))),
+                      DataColumn(label: Text('Sell Price', style: TextStyle(fontWeight: FontWeight.bold))),
+                      DataColumn(label: Text('Food Cost', style: TextStyle(fontWeight: FontWeight.bold))),
+                      DataColumn(label: Text('Net Profit', style: TextStyle(fontWeight: FontWeight.bold))),
+                      DataColumn(label: Text('Margin %', style: TextStyle(fontWeight: FontWeight.bold))),
+                      DataColumn(label: Text('Routed Printer', style: TextStyle(fontWeight: FontWeight.bold))),
+                      DataColumn(label: Text('Actions', style: TextStyle(fontWeight: FontWeight.bold))),
+                    ],
+                    rows: _menuItems.map((item) {
+                      final int itemId = item['item_id'] ?? item['id'];
+                      final String itemName = item['item_name'] ?? item['name'] ?? '';
+                      final double price = double.tryParse((item['price'] ?? 0.0).toString()) ?? 0.0;
+                      final double foodCost = double.tryParse((item['food_cost'] ?? 0.0).toString()) ?? 0.0;
+                      final double profit = double.tryParse((item['profit'] ?? (price - foodCost)).toString()) ?? 0.0;
+                      final double margin = double.tryParse((item['margin_percent'] ?? 0.0).toString()) ?? 0.0;
+                      final bool hasRecipe = item['has_recipe'] ?? false;
+
+                      Color marginBg = Colors.grey.shade200;
+                      Color marginText = Colors.grey.shade700;
+                      if (hasRecipe) {
+                        if (margin >= 65) {
+                          marginBg = Colors.green.shade100;
+                          marginText = Colors.green.shade900;
+                        } else if (margin >= 40) {
+                          marginBg = Colors.orange.shade100;
+                          marginText = Colors.orange.shade900;
+                        } else {
+                          marginBg = Colors.red.shade100;
+                          marginText = Colors.red.shade900;
+                        }
+                      }
+
+                      return DataRow(cells: [
+                        DataCell(Text(itemName, style: const TextStyle(fontWeight: FontWeight.bold))),
+                        DataCell(Text(item['category_name'] ?? '')),
+                        DataCell(Text('\$${price.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w600))),
+                        DataCell(Text(hasRecipe ? '\$${foodCost.toStringAsFixed(2)}' : '—')),
+                        DataCell(
+                          Text(
+                            hasRecipe ? '\$${profit.toStringAsFixed(2)}' : '—',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: !hasRecipe
+                                  ? Colors.grey
+                                  : (profit >= 0 ? Colors.green.shade700 : Colors.red.shade700),
+                            ),
                           ),
-                          const SizedBox(width: 8),
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
-                            onPressed: () => _deleteMenuItem(itemId),
-                            icon: const Icon(Icons.delete, size: 16),
-                            label: const Text('Delete'),
+                        ),
+                        DataCell(
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(color: marginBg, borderRadius: BorderRadius.circular(12)),
+                            child: Text(
+                              hasRecipe ? '${margin.toStringAsFixed(1)}%' : 'No recipe',
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: marginText),
+                            ),
                           ),
-                        ],
-                      ),
-                    ),
-                  ]);
-                }).toList(),
+                        ),
+                        DataCell(Text(item['printer_name'] ?? 'Kitchen Printer', style: const TextStyle(color: Colors.blue))),
+                        DataCell(
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              TextButton.icon(
+                                onPressed: () => _showEditItemDialog(item),
+                                icon: const Icon(Icons.edit, size: 18, color: Colors.blue),
+                                label: const Text('Edit / Recipe', style: TextStyle(color: Colors.blue)),
+                              ),
+                              const SizedBox(width: 8),
+                              ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+                                onPressed: () => _confirmDeleteMenuItem(itemId, itemName),
+                                icon: const Icon(Icons.delete, size: 16),
+                                label: const Text('Delete'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ]);
+                    }).toList(),
+                  ),
+                ),
               ),
             ),
           ),
@@ -388,13 +522,28 @@ class _EditMenuItemDialogState extends State<_EditMenuItemDialog> {
 
   int get _menuItemId => widget.item['item_id'] ?? widget.item['id'];
 
+  Map<String, dynamic>? get _selectedInventoryItem {
+    if (_selectedInventoryId == null) return null;
+    for (final inv in _inventoryItems) {
+      if (inv['id'] == _selectedInventoryId) {
+        return Map<String, dynamic>.from(inv);
+      }
+    }
+    return null;
+  }
+
   @override
   void initState() {
     super.initState();
     _nameCtrl = TextEditingController(text: widget.item['item_name'] ?? widget.item['name']);
     _priceCtrl = TextEditingController(text: widget.item['price'].toString());
     _notesCtrl = TextEditingController(text: widget.item['ingredients'] ?? '');
-    _selectedCategoryId = widget.item['category_id'];
+
+    final initialCat = widget.item['category_id'];
+    if (widget.categories.any((c) => (c['id'] ?? c['category_id']) == initialCat)) {
+      _selectedCategoryId = initialCat;
+    }
+
     _loadRecipeData();
   }
 
@@ -416,6 +565,9 @@ class _EditMenuItemDialogState extends State<_EditMenuItemDialog> {
       setState(() {
         _inventoryItems = inv;
         _recipeItems = rec;
+        if (_selectedInventoryId != null && !_inventoryItems.any((i) => i['id'] == _selectedInventoryId)) {
+          _selectedInventoryId = null;
+        }
         _loadingRecipe = false;
       });
     } catch (e) {
@@ -426,7 +578,15 @@ class _EditMenuItemDialogState extends State<_EditMenuItemDialog> {
 
   Future<void> _addIngredientToRecipe() async {
     final qty = double.tryParse(_qtyCtrl.text.trim()) ?? 0.0;
-    if (_selectedInventoryId == null || qty <= 0) return;
+    if (_selectedInventoryId == null || qty <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Select an ingredient or prep batch and enter a quantity greater than 0.'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
 
     try {
       final ok = await ApiService.addRecipeIngredient(_menuItemId, _selectedInventoryId!, qty);
@@ -437,7 +597,9 @@ class _EditMenuItemDialogState extends State<_EditMenuItemDialog> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error adding ingredient: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error adding ingredient: $e'), backgroundColor: Colors.red),
+        );
       }
     }
   }
@@ -450,36 +612,65 @@ class _EditMenuItemDialogState extends State<_EditMenuItemDialog> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error removing ingredient: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error removing ingredient: $e'), backgroundColor: Colors.red),
+        );
       }
     }
   }
 
   Future<void> _saveDishDetails() async {
-    if (_nameCtrl.text.isEmpty || _priceCtrl.text.isEmpty || _selectedCategoryId == null) return;
+    final name = _nameCtrl.text.trim();
+    final price = double.tryParse(_priceCtrl.text.trim());
+
+    if (name.isEmpty || price == null || price <= 0 || _selectedCategoryId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please enter a valid Dish Name, Sell Price, and Category.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
     try {
       await ApiService.updateMenuItem(
         _menuItemId,
-        _nameCtrl.text.trim(),
-        double.parse(_priceCtrl.text.trim()),
+        name,
+        price,
         _selectedCategoryId!,
         ingredients: _notesCtrl.text.trim(),
       );
-      if (mounted) Navigator.pop(context);
       widget.onSaved();
+      if (mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error saving dish: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error saving dish: $e'), backgroundColor: Colors.red),
+        );
       }
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    // Live Food-Cost & Margin Calculation
+    final double sellPrice = double.tryParse(_priceCtrl.text.trim()) ?? 0.0;
+    final double totalFoodCost = _recipeItems.fold(0.0, (sum, r) {
+      final qty = double.tryParse(r['quantity_required'].toString()) ?? 0.0;
+      final unitCost = double.tryParse((r['unit_cost'] ?? 0.0).toString()) ?? 0.0;
+      return sum + (qty * unitCost);
+    });
+    final double netProfit = sellPrice - totalFoodCost;
+    final double marginPercent = sellPrice > 0 ? (netProfit / sellPrice) * 100 : 0.0;
+    final double foodCostPercent = sellPrice > 0 ? (totalFoodCost / sellPrice) * 100 : 0.0;
+
+    final selectedUnitAbbr = _selectedInventoryItem?['abbreviation']?.toString() ?? '';
+
     return AlertDialog(
       title: Text('Edit Dish & Recipe: ${widget.item['item_name'] ?? widget.item['name']}'),
       content: SizedBox(
-        width: 560,
+        width: 640,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -499,7 +690,8 @@ class _EditMenuItemDialogState extends State<_EditMenuItemDialog> {
                   Expanded(
                     child: TextField(
                       controller: _priceCtrl,
-                      decoration: const InputDecoration(labelText: 'Price (\$)', border: OutlineInputBorder()),
+                      onChanged: (_) => setState(() {}), // Live-update profit margin on price change
+                      decoration: const InputDecoration(labelText: 'Sell Price (\$)', border: OutlineInputBorder()),
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     ),
                   ),
@@ -536,10 +728,50 @@ class _EditMenuItemDialogState extends State<_EditMenuItemDialog> {
 
               const Divider(height: 28),
 
+              // LIVE FOOD-COST & PROFIT MARGIN SUMMARY CARD
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: marginPercent >= 65
+                      ? Colors.green.shade50
+                      : (marginPercent >= 40 ? Colors.orange.shade50 : Colors.red.shade50),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: marginPercent >= 65
+                        ? Colors.green.shade300
+                        : (marginPercent >= 40 ? Colors.orange.shade300 : Colors.red.shade300),
+                  ),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    _metricColumn('Sell Price', '\$${sellPrice.toStringAsFixed(2)}', Colors.black87),
+                    _metricColumn(
+                      'Food Cost',
+                      '\$${totalFoodCost.toStringAsFixed(2)} (${foodCostPercent.toStringAsFixed(1)}%)',
+                      Colors.blue.shade900,
+                    ),
+                    _metricColumn(
+                      'Net Profit',
+                      '\$${netProfit.toStringAsFixed(2)}',
+                      netProfit >= 0 ? Colors.green.shade800 : Colors.red.shade800,
+                    ),
+                    _metricColumn(
+                      'Profit Margin',
+                      '${marginPercent.toStringAsFixed(1)}%',
+                      marginPercent >= 65
+                          ? Colors.green.shade800
+                          : (marginPercent >= 40 ? Colors.orange.shade900 : Colors.red.shade800),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+
               // RECIPE BUILDER SECTION
               const Text(
-                'Inventory Recipe (Auto-Deducted on Order)',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                'Inventory Recipe — Raw Ingredients & Prep Batches (Auto-Deducted on Order)',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 10),
               Row(
@@ -548,15 +780,26 @@ class _EditMenuItemDialogState extends State<_EditMenuItemDialog> {
                     flex: 3,
                     child: DropdownButtonFormField<int>(
                       value: _selectedInventoryId,
+                      isExpanded: true,
                       decoration: const InputDecoration(
-                        labelText: 'Select Inventory Ingredient',
+                        labelText: 'Select Ingredient or Prep Batch',
                         border: OutlineInputBorder(),
                         contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                       ),
                       items: _inventoryItems.map<DropdownMenuItem<int>>((inv) {
+                        final cost = double.tryParse((inv['unit_cost'] ?? 0.0).toString()) ?? 0.0;
+                        final bool isSubRecipe = inv['is_sub_recipe'] == true;
+                        final String prefix = isSubRecipe ? '[PREP] ' : '';
                         return DropdownMenuItem<int>(
                           value: inv['id'],
-                          child: Text('${inv['name']} (${inv['abbreviation']})'),
+                          child: Text(
+                            '$prefix${inv['name']} (\$${cost.toStringAsFixed(4)}/${inv['abbreviation']})',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: isSubRecipe ? FontWeight.w600 : FontWeight.normal,
+                              color: isSubRecipe ? Colors.deepPurple.shade700 : null,
+                            ),
+                          ),
                         );
                       }).toList(),
                       onChanged: (val) => setState(() => _selectedInventoryId = val),
@@ -568,11 +811,12 @@ class _EditMenuItemDialogState extends State<_EditMenuItemDialog> {
                     child: TextField(
                       controller: _qtyCtrl,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'Qty Used',
                         hintText: 'e.g. 200',
-                        border: OutlineInputBorder(),
-                        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        suffixText: selectedUnitAbbr.isNotEmpty ? selectedUnitAbbr : null,
+                        border: const OutlineInputBorder(),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                       ),
                     ),
                   ),
@@ -591,9 +835,9 @@ class _EditMenuItemDialogState extends State<_EditMenuItemDialog> {
               ),
               const SizedBox(height: 12),
 
-              // LINKED INGREDIENTS LIST
+              // LINKED INGREDIENTS LIST WITH LINE COSTS
               Container(
-                height: 170,
+                height: 175,
                 decoration: BoxDecoration(
                   border: Border.all(color: Colors.grey.shade300),
                   borderRadius: BorderRadius.circular(8),
@@ -603,7 +847,7 @@ class _EditMenuItemDialogState extends State<_EditMenuItemDialog> {
                     : _recipeItems.isEmpty
                     ? Center(
                   child: Text(
-                    'No inventory ingredients linked yet.',
+                    'No inventory ingredients or prep batches linked yet.',
                     style: TextStyle(color: Colors.grey.shade600),
                   ),
                 )
@@ -612,14 +856,22 @@ class _EditMenuItemDialogState extends State<_EditMenuItemDialog> {
                   separatorBuilder: (_, __) => const Divider(height: 1),
                   itemBuilder: (ctx, i) {
                     final r = _recipeItems[i];
+                    final qty = double.tryParse(r['quantity_required'].toString()) ?? 0.0;
+                    final unitCost = double.tryParse((r['unit_cost'] ?? 0.0).toString()) ?? 0.0;
+                    final lineCost = qty * unitCost;
+
                     return ListTile(
                       dense: true,
                       title: Text(r['ingredient_name'], style: const TextStyle(fontWeight: FontWeight.w600)),
+                      subtitle: Text(
+                        '$qty ${r['abbreviation']} × \$${unitCost.toStringAsFixed(4)}',
+                        style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                      ),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            '${r['quantity_required']} ${r['abbreviation']}',
+                            '\$${lineCost.toStringAsFixed(2)}',
                             style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.blue),
                           ),
                           const SizedBox(width: 8),
@@ -638,12 +890,25 @@ class _EditMenuItemDialogState extends State<_EditMenuItemDialog> {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
         ElevatedButton(
           style: ElevatedButton.styleFrom(backgroundColor: Colors.blue.shade800, foregroundColor: Colors.white),
           onPressed: _saveDishDetails,
           child: const Text('Save Dish Info'),
         ),
+      ],
+    );
+  }
+
+  Widget _metricColumn(String label, String value, Color valueColor) {
+    return Column(
+      children: [
+        Text(label, style: TextStyle(fontSize: 11, color: Colors.grey.shade700, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 4),
+        Text(value, style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: valueColor)),
       ],
     );
   }

@@ -310,7 +310,15 @@ class ApiService {
     throw Exception('Failed to load inventory');
   }
 
-  static Future<bool> createInventoryItem(String name, int unitId, double initialStock, double minAlert) async {
+  static Future createInventoryItem(
+      String name,
+      int unitId,
+      double initialStock,
+      double minAlert, {
+        double unitCost = 0.0,
+        bool isSubRecipe = false,
+        double yieldQuantity = 1.0,
+      }) async {
     final response = await http.post(
       Uri.parse('${ApiConfig.baseUrl}/inventory'),
       headers: {'Content-Type': 'application/json'},
@@ -319,10 +327,70 @@ class ApiService {
         'unit_id': unitId,
         'current_stock': initialStock,
         'min_stock_alert': minAlert,
+        'unit_cost': unitCost,
+        'is_sub_recipe': isSubRecipe,
+        'yield_quantity': yieldQuantity,
       }),
     );
     if (response.statusCode != 201 && response.statusCode != 200) {
       throw Exception(_extractError(response, 'Failed to create inventory item'));
+    }
+    return jsonDecode(response.body);
+  }
+
+  // --- SUB-RECIPE / PREP BATCH MANAGEMENT ---
+  static Future<List<dynamic>> fetchSubRecipe(int subRecipeId) async {
+    final response = await http.get(Uri.parse('${ApiConfig.baseUrl}/inventory/$subRecipeId/sub-recipe'));
+    if (response.statusCode == 200) return jsonDecode(response.body);
+    throw Exception(_extractError(response, 'Failed to load sub-recipe formula'));
+  }
+
+  static Future<bool> addSubRecipeIngredient(int subRecipeId, int ingredientId, double quantityRequired) async {
+    final response = await http.post(
+      Uri.parse('${ApiConfig.baseUrl}/inventory/$subRecipeId/sub-recipe'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'ingredient_id': ingredientId,
+        'quantity_required': quantityRequired,
+      }),
+    );
+    if (response.statusCode != 201 && response.statusCode != 200) {
+      throw Exception(_extractError(response, 'Failed to add ingredient to sub-recipe'));
+    }
+    return true;
+  }
+
+  static Future<bool> updateSubRecipeYield(int subRecipeId, double yieldQuantity) async {
+    final response = await http.put(
+      Uri.parse('${ApiConfig.baseUrl}/inventory/$subRecipeId/yield'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'yield_quantity': yieldQuantity}),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_extractError(response, 'Failed to update batch yield'));
+    }
+    return true;
+  }
+
+  static Future<bool> removeSubRecipeIngredient(int subRecipeRowId) async {
+    final response = await http.delete(Uri.parse('${ApiConfig.baseUrl}/sub-recipe/$subRecipeRowId'));
+    if (response.statusCode != 200) {
+      throw Exception(_extractError(response, 'Failed to remove ingredient from sub-recipe'));
+    }
+    return true;
+  }
+
+  static Future<bool> produceSubRecipeBatch(int subRecipeId, {required double batches, String notes = ''}) async {
+    final response = await http.post(
+      Uri.parse('${ApiConfig.baseUrl}/inventory/$subRecipeId/produce'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'batches': batches,
+        'notes': notes,
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_extractError(response, 'Failed to produce batch'));
     }
     return true;
   }
@@ -333,6 +401,7 @@ class ApiService {
         required double amount,
         String notes = '',
         double? minStockAlert,
+        double? unitCost,
       }) async {
     final response = await http.put(
       Uri.parse('${ApiConfig.baseUrl}/inventory/$id/stock'),
@@ -342,6 +411,7 @@ class ApiService {
         'amount': amount,
         'notes': notes,
         if (minStockAlert != null) 'min_stock_alert': minStockAlert,
+        if (unitCost != null) 'unit_cost': unitCost,
       }),
     );
     if (response.statusCode != 200) {
@@ -349,6 +419,7 @@ class ApiService {
     }
     return true;
   }
+
 
   static Future<List<dynamic>> fetchInventoryLogs() async {
     final response = await http.get(Uri.parse('${ApiConfig.baseUrl}/inventory/logs'));
