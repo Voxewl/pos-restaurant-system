@@ -172,7 +172,15 @@ class ApiService {
     return true;
   }
 
-  // --- ORDERS & DASHBOARD ---
+  // --- TABLES & ORDERS ---
+  static Future<List<dynamic>> fetchTables() async {
+    final response = await http.get(Uri.parse('${ApiConfig.baseUrl}/tables'));
+    if (response.statusCode == 200) {
+      return jsonDecode(response.body);
+    }
+    throw Exception('Failed to load tables');
+  }
+
   static Future<int> submitOrder({
     required String tableNumber,
     required int guestCount,
@@ -196,49 +204,142 @@ class ApiService {
     throw Exception(_extractError(response, 'Failed to submit order'));
   }
 
-  static Future fetchActiveTables() async {
-    final response = await http.get(Uri.parse('${ApiConfig.baseUrl}/orders/active'));
+  // Pass waiterName on the Waiter app to only fetch that waiter's active tables;
+  // omit waiterName on Admin/Cashier screens to fetch all active tables.
+  static Future fetchActiveTables({String? waiterName}) async {
+    final baseUri = Uri.parse('${ApiConfig.baseUrl}/orders/active');
+    final uri = (waiterName != null && waiterName.trim().isNotEmpty)
+        ? baseUri.replace(queryParameters: {'waiter_name': waiterName.trim()})
+        : baseUri;
+
+    final response = await http.get(uri);
     if (response.statusCode == 200) {
       return jsonDecode(response.body);
     }
-    throw Exception('Failed to load active tables');
+    throw Exception(_extractError(response, 'Failed to load active tables'));
   }
 
-  // --- WAITER SALES & PERFORMANCE REPORTS ---
-  static Future fetchWaiterPerformance() async {
+  // --- ORDER ITEM ACTIONS (EDIT PRICE, DELETE, TRANSFER) ---
+  static Future<bool> updateOrderItemPrice(int orderItemId, double? customPrice) async {
+    final response = await http.put(
+      Uri.parse('${ApiConfig.baseUrl}/order-items/$orderItemId/price'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'custom_price': customPrice}),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_extractError(response, 'Failed to update item price'));
+    }
+    return true;
+  }
+
+  static Future<bool> deleteOrderItem(int orderItemId) async {
+    final response = await http.delete(
+      Uri.parse('${ApiConfig.baseUrl}/order-items/$orderItemId'),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_extractError(response, 'Failed to delete order item'));
+    }
+    return true;
+  }
+
+  static Future transferOrderItem(
+      int orderItemId,
+      String targetTableNumber, {
+        int? quantity,
+      }) async {
+    final response = await http.post(
+      Uri.parse('${ApiConfig.baseUrl}/order-items/$orderItemId/transfer'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'target_table_number': targetTableNumber,
+        if (quantity != null) 'quantity': quantity,
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_extractError(response, 'Failed to transfer item'));
+    }
+    return jsonDecode(response.body);
+  }
+
+  // --- WAITER REPORTS & STAFF MANAGEMENT ---
+  static Future<List<dynamic>> fetchWaiterPerformance() async {
     return await fetchWaiterReports();
   }
 
-  static Future fetchWaiterReports({String period = 'day', String? customDate}) async {
+  static Future<List<dynamic>> fetchWaiterReports({
+    String period = 'day',
+    String? customDate,
+  }) async {
     String url = '${ApiConfig.baseUrl}/reports/waiters?period=$period';
     if (period == 'custom' && customDate != null && customDate.isNotEmpty) {
       url += '&date=$customDate';
     }
     final response = await http.get(Uri.parse(url));
     if (response.statusCode == 200) {
-      return jsonDecode(response.body);
+      return List<dynamic>.from(jsonDecode(response.body));
     }
-    throw Exception('Failed to load waiter reports');
+    throw Exception(_extractError(response, 'Failed to load waiter reports'));
   }
 
-  static Future fetchWaiterDetails(String waiterName, {String period = 'day', String? customDate}) async {
-    String url = '${ApiConfig.baseUrl}/reports/waiters/${Uri.encodeComponent(waiterName)}/details?period=$period';
+  static Future<Map<String, dynamic>> fetchWaiterDetails(
+      String waiterName, {
+        String period = 'day',
+        String? customDate,
+      }) async {
+    String url =
+        '${ApiConfig.baseUrl}/reports/waiters/${Uri.encodeComponent(waiterName)}/details?period=$period';
     if (period == 'custom' && customDate != null && customDate.isNotEmpty) {
       url += '&date=$customDate';
     }
     final response = await http.get(Uri.parse(url));
     if (response.statusCode == 200) {
-      return jsonDecode(response.body);
+      return Map<String, dynamic>.from(jsonDecode(response.body));
     }
-    throw Exception('Failed to load waiter details');
+    throw Exception(_extractError(response, 'Failed to load waiter details'));
+  }
+
+  static Future<Map<String, dynamic>> createWaiter({
+    required String fullName,
+    required String displayName,
+    required String pin,
+  }) async {
+    final response = await http.post(
+      Uri.parse('${ApiConfig.baseUrl}/waiters'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'full_name': fullName,
+        'display_name': displayName,
+        'pin': pin,
+      }),
+    );
+
+    if (response.statusCode == 201 || response.statusCode == 200) {
+      return {'success': true, 'data': jsonDecode(response.body)};
+    }
+    return {
+      'success': false,
+      'error': _extractError(response, 'Failed to create waiter'),
+    };
+  }
+
+  static Future<bool> deleteWaiter(int waiterId) async {
+    final response = await http.delete(
+      Uri.parse('${ApiConfig.baseUrl}/waiters/$waiterId'),
+    );
+    if (response.statusCode == 200) {
+      return true;
+    }
+    throw Exception(_extractError(response, 'Failed to delete waiter'));
   }
 
   static Future fetchTableItems(String tableNumber) async {
-    final response = await http.get(Uri.parse('${ApiConfig.baseUrl}/orders/table/$tableNumber/items'));
+    final response = await http.get(
+      Uri.parse('${ApiConfig.baseUrl}/orders/table/${Uri.encodeComponent(tableNumber)}/items'),
+    );
     if (response.statusCode == 200) {
       return jsonDecode(response.body);
     }
-    throw Exception('Failed to load table items');
+    throw Exception(_extractError(response, 'Failed to load table items'));
   }
 
   static Future fetchKdsOrders({String? stationName}) async {
@@ -397,7 +498,7 @@ class ApiService {
 
   static Future<bool> updateInventoryStock(
       int id, {
-        required String mode, // 'add' or 'set'
+        required String mode,
         required double amount,
         String notes = '',
         double? minStockAlert,
@@ -419,7 +520,6 @@ class ApiService {
     }
     return true;
   }
-
 
   static Future<List<dynamic>> fetchInventoryLogs() async {
     final response = await http.get(Uri.parse('${ApiConfig.baseUrl}/inventory/logs'));

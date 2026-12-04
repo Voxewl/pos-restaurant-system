@@ -1,17 +1,16 @@
 import 'package:flutter/foundation.dart';
 
 class ApiConfig {
+  // Your host PC's local IPv4 address (from ipconfig)
+  static const String _serverIp = '192.168.1.2';
+
   static String get baseUrl {
-    // 1. Android Emulator
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://10.0.2.2:3000/api';
-    }
-    // 2. Windows Desktop App (always on the same PC as the server)
+    // 1. Windows Desktop App (always on the same PC as the server)
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
       return 'http://localhost:3000/api';
     }
-    // 3. Web / Tablet / Mobile devices on Wi-Fi
-    return 'http://192.168.1.234:3000/api';
+    // 2. Physical Android/iOS phones, Tablets, Web & Emulators on Wi-Fi
+    return 'http://$_serverIp:3000/api';
   }
 
   static String get menuUrl => '$baseUrl/menu';

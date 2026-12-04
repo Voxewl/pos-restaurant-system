@@ -23,17 +23,17 @@ class _DesktopActiveTablesViewState extends State<DesktopActiveTablesView> {
     setState(() => _isLoading = true);
     try {
       final tables = await ApiService.fetchActiveTables();
+      if (!mounted) return;
       setState(() {
         _activeTables = tables;
         _isLoading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() => _isLoading = false);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error loading active tables: $e'), backgroundColor: Colors.red),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error loading active tables: $e'), backgroundColor: Colors.red),
+      );
     }
   }
 
@@ -73,7 +73,7 @@ class _DesktopActiveTablesViewState extends State<DesktopActiveTablesView> {
       itemCount: _activeTables.length,
       itemBuilder: (context, index) {
         final order = _activeTables[index];
-        final double total = double.parse((order['total_amount'] ?? order['total'] ?? 0.0).toString());
+        final double total = double.tryParse((order['total_amount'] ?? order['total'] ?? 0.0).toString()) ?? 0.0;
 
         return Card(
           elevation: 3,
