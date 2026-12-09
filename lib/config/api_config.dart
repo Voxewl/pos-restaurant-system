@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 
 class ApiConfig {
   // Your host PC's local IPv4 address (from ipconfig)
-  static const String _serverIp = '192.168.1.2';
+  static const String _serverIp = '192.168.1.40';
 
   static String get baseUrl {
     // 1. Windows Desktop App (always on the same PC as the server)

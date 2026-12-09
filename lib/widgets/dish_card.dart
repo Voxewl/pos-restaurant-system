@@ -14,8 +14,8 @@ class DishCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String name = item['name'] ?? item['item_name'] ?? '';
-    final double price = double.tryParse(item['price'].toString()) ?? 0.0;
+    final String name = (item['name'] ?? item['item_name'] ?? '').toString();
+    final double price = double.tryParse((item['price'] ?? 0.0).toString()) ?? 0.0;
     final bool isAvailable = item['is_available'] ?? true;
     final int? maxServings = item['max_servings'] is num
         ? (item['max_servings'] as num).toInt()
@@ -24,14 +24,18 @@ class DishCard extends StatelessWidget {
         isAvailable && maxServings != null && maxServings > 0 && maxServings <= 3;
 
     return Opacity(
-      opacity: isAvailable ? 1.0 : 0.5,
+      opacity: isAvailable ? 1.0 : 0.55,
       child: Card(
+        elevation: 0,
         margin: const EdgeInsets.only(bottom: 8),
-        color: isAvailable ? null : Colors.grey.shade200,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        color: isAvailable ? Colors.white : const Color(0xFFF1F5F9),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: const BorderSide(color: Color(0xFFE2E8F0)),
+        ),
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
-          onTap: isAvailable ? onTap : null, // Blocks tapping when sold out
+          onTap: isAvailable ? onTap : null,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             child: Column(
@@ -47,8 +51,11 @@ class DishCard extends StatelessWidget {
                             child: Text(
                               name,
                               style: TextStyle(
-                                fontWeight: FontWeight.bold,
+                                fontWeight: FontWeight.w700,
                                 fontSize: 15,
+                                color: isAvailable
+                                    ? const Color(0xFF0F172A)
+                                    : const Color(0xFF64748B),
                                 decoration: isAvailable
                                     ? TextDecoration.none
                                     : TextDecoration.lineThrough,
@@ -58,34 +65,46 @@ class DishCard extends StatelessWidget {
                           if (!isAvailable) ...[
                             const SizedBox(width: 8),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
                               decoration: BoxDecoration(
-                                color: Colors.red.shade700,
-                                borderRadius: BorderRadius.circular(4),
+                                color: const Color(0xFFFEE2E2),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: const Color(0xFFFCA5A5),
+                                ),
                               ),
                               child: const Text(
                                 'SOLD OUT',
                                 style: TextStyle(
-                                  color: Colors.white,
+                                  color: Color(0xFFB91C1C),
                                   fontSize: 10,
-                                  fontWeight: FontWeight.bold,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
                             ),
                           ] else if (isLowPortions) ...[
                             const SizedBox(width: 8),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
                               decoration: BoxDecoration(
-                                color: Colors.orange.shade100,
-                                borderRadius: BorderRadius.circular(4),
+                                color: const Color(0xFFFEF3C7),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: const Color(0xFFFCD34D),
+                                ),
                               ),
                               child: Text(
                                 'Only $maxServings left',
-                                style: TextStyle(
-                                  color: Colors.orange.shade900,
+                                style: const TextStyle(
+                                  color: Color(0xFFB45309),
                                   fontSize: 10,
-                                  fontWeight: FontWeight.bold,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
                             ),
@@ -97,22 +116,26 @@ class DishCard extends StatelessWidget {
                     Text(
                       '\$${price.toStringAsFixed(2)}',
                       style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: isAvailable ? Colors.green : Colors.grey.shade600,
+                        fontWeight: FontWeight.w700,
+                        color: isAvailable
+                            ? const Color(0xFF15803D)
+                            : const Color(0xFF94A3B8),
                         fontSize: 14,
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 5),
                 GestureDetector(
                   onTap: isAvailable ? onNoteTap : null,
                   child: Row(
                     children: [
                       Icon(
                         Icons.edit_note,
-                        size: 14,
-                        color: isAvailable ? Colors.blue : Colors.grey,
+                        size: 15,
+                        color: isAvailable
+                            ? const Color(0xFF1E40AF)
+                            : const Color(0xFF94A3B8),
                       ),
                       const SizedBox(width: 4),
                       Text(
@@ -120,8 +143,11 @@ class DishCard extends StatelessWidget {
                             ? 'Add description / special note'
                             : 'Unavailable — out of stock',
                         style: TextStyle(
-                          color: isAvailable ? Colors.blue : Colors.grey.shade600,
-                          fontSize: 11,
+                          color: isAvailable
+                              ? const Color(0xFF1E40AF)
+                              : const Color(0xFF94A3B8),
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                     ],

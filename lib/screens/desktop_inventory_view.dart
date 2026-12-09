@@ -1,3 +1,5 @@
+import 'dart:core';
+
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../config/api_config.dart';
@@ -11,20 +13,79 @@ class DesktopInventoryView extends StatefulWidget {
 }
 
 class _DesktopInventoryViewState extends State<DesktopInventoryView> {
+  // Waiter-aligned POS color tokens
+  static final Color _primaryBlue = Colors.blue.shade800;
+  static const Color _accentBlue = Colors.blueAccent;
+  static final Color _softBlueBg = Colors.blue.shade50;
+  static final Color _softBlueBorder = Colors.blue.shade200;
+  static final Color _slateBorder = Colors.blueGrey.shade100;
+  static final Color _surfaceTint = const Color(0xFFF8FAFC);
+
   bool _isLoading = true;
   List<dynamic> _inventory = [];
   List<dynamic> _units = [];
   List<dynamic> _logs = [];
+  List<dynamic> _workers = [];
 
-  // Search & Filter State
+  // Tableware & Breakage State (stored locally + synced with inventory/workers)
+  final List<Map<String, dynamic>> _tablewareItems = [
+  {
+  'id': 'tw_plates',
+  'name': 'Dinner Plates',
+  'category': 'Plates',
+  'stock': 60.0,
+  'minAlert': 20.0,
+  'unitCost': 4.50,
+  },
+  {
+  'id': 'tw_glasses',
+  'name': 'Water / Drink Glasses',
+  'category': 'Glassware',
+  'stock': 50.0,
+  'minAlert': 15.0,
+  'unitCost': 2.25,
+  },
+  {
+  'id': 'tw_forks',
+  'name': 'Forks',
+  'category': 'Cutlery',
+  'stock': 80.0,
+  'minAlert': 25.0,
+  'unitCost': 1.20,
+  },
+  {
+  'id': 'tw_spoons',
+  'name': 'Spoons',
+  'category': 'Cutlery',
+  'stock': 80.0,
+  'minAlert': 25.0,
+  'unitCost': 1.20,
+  },
+  ];
+
+  final List<Map<String, dynamic>> _breakageReports = [];
+
+  // Sub-navigation: 'stock' | 'tableware' | 'breakage'
+  String _activeSubTab = 'stock';
+
+  // Search & Filter State (Ingredients & Prep)
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
   String _stockFilter = 'ALL'; // 'ALL', 'LOW', 'PREP'
 
-  // Register Mode: 'single', 'bulk', 'prep'
+  // Search & Filter State (Tableware)
+  final TextEditingController _tablewareSearchCtrl = TextEditingController();
+  String _tablewareSearchQuery = '';
+  String _tablewareCategoryFilter = 'ALL';
+
+  // Filter State (Breakage)
+  String _breakageDecisionFilter = 'ALL'; // 'ALL', 'PAY', 'FORGIVEN'
+  String _breakageWorkerFilter = 'ALL';
+
+  // Register Mode (Ingredients & Prep): 'single', 'bulk', 'prep'
   String _registerMode = 'single';
 
-  // Common Register Controllers
+  // Common Register Controllers (Ingredients & Prep)
   final TextEditingController _nameCtrl = TextEditingController();
   final TextEditingController _alertCtrl = TextEditingController();
   int? _selectedUnitId;
@@ -42,6 +103,13 @@ class _DesktopInventoryViewState extends State<DesktopInventoryView> {
 
   // Prep / Sub-Recipe Registration Controllers
   final TextEditingController _yieldQtyCtrl = TextEditingController();
+
+  // Tableware Registration Controllers
+  final TextEditingController _twNameCtrl = TextEditingController();
+  final TextEditingController _twStockCtrl = TextEditingController();
+  final TextEditingController _twAlertCtrl = TextEditingController(text: '10');
+  final TextEditingController _twCostCtrl = TextEditingController();
+  String _twCategory = 'Plates';
 
   @override
   void initState() {
@@ -61,6 +129,11 @@ class _DesktopInventoryViewState extends State<DesktopInventoryView> {
     _containersPerBoxCtrl.dispose();
     _amountPerContainerCtrl.dispose();
     _yieldQtyCtrl.dispose();
+    _tablewareSearchCtrl.dispose();
+    _twNameCtrl.dispose();
+    _twStockCtrl.dispose();
+    _twAlertCtrl.dispose();
+    _twCostCtrl.dispose();
     super.dispose();
   }
 
@@ -74,22 +147,47 @@ class _DesktopInventoryViewState extends State<DesktopInventoryView> {
       labelText: label,
       hintText: hint,
       suffixText: suffixText,
-      prefixIcon: icon != null ? Icon(icon, size: 19, color: Colors.blueGrey.shade600) : null,
+      prefixIcon: icon != null ? Icon(icon, size: 19, color: _primaryBlue) : null,
       filled: true,
-      fillColor: Colors.grey.shade50,
+      fillColor: _surfaceTint,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: Colors.grey.shade300),
+        borderSide: BorderSide(color: _slateBorder),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: Colors.grey.shade300),
+        borderSide: BorderSide(color: _slateBorder),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: Colors.blue.shade700, width: 1.6),
+        borderSide: BorderSide(color: _primaryBlue, width: 1.8),
       ),
+    );
+  }
+
+  BoxDecoration _cardDecoration({Color? borderColor, Color? color}) {
+    return BoxDecoration(
+      color: color ?? Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: borderColor ?? _slateBorder),
+      boxShadow: [
+        BoxShadow(
+          color: _primaryBlue.withValues(alpha: 0.04),
+          blurRadius: 12,
+          offset: const Offset(0, 4),
+        ),
+      ],
+    );
+  }
+
+  ButtonStyle _primaryButtonStyle({Color? backgroundColor}) {
+    return ElevatedButton.styleFrom(
+      backgroundColor: backgroundColor ?? _primaryBlue,
+      foregroundColor: Colors.white,
+      elevation: 0,
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
     );
   }
 
@@ -166,17 +264,46 @@ class _DesktopInventoryViewState extends State<DesktopInventoryView> {
     };
   }
 
+  List<String> _getWorkerNames() {
+    final names = <String>[];
+    for (final w in _workers) {
+      if (w is Map) {
+        final name = (w['full_name'] ?? w['display_name'] ?? w['name'] ?? w['waiter_name'] ?? '')
+            .toString()
+            .trim();
+        if (name.isNotEmpty && !names.contains(name)) {
+          names.add(name);
+        }
+      } else if (w != null && w.toString().trim().isNotEmpty) {
+        final name = w.toString().trim();
+        if (!names.contains(name)) names.add(name);
+      }
+    }
+    return names;
+  }
+
   Future<void> _loadData() async {
     setState(() => _isLoading = true);
     try {
       final units = await ApiService.fetchUnits();
       final inventory = await ApiService.fetchInventory();
       final logs = await ApiService.fetchInventoryLogs();
+
+      List<dynamic> workers = [];
+      try {
+        workers = await ApiService.fetchWaiterReports(period: 'month');
+      } catch (_) {
+        try {
+          workers = await ApiService.fetchWaiterPerformance();
+        } catch (_) {}
+      }
+
       if (!mounted) return;
       setState(() {
         _units = units;
         _inventory = inventory;
         _logs = logs;
+        _workers = workers;
         _isLoading = false;
       });
     } catch (e) {
@@ -279,6 +406,417 @@ class _DesktopInventoryViewState extends State<DesktopInventoryView> {
     }
   }
 
+  void _addTablewareItem({String? presetName, String? presetCategory, double? presetCost}) {
+    final name = (presetName ?? _twNameCtrl.text).trim();
+    final category = presetCategory ?? _twCategory;
+    final stock = double.tryParse(_twStockCtrl.text.trim()) ?? (presetName != null ? 24.0 : 0.0);
+    final alert = double.tryParse(_twAlertCtrl.text.trim()) ?? 10.0;
+    final cost = presetCost ?? (double.tryParse(_twCostCtrl.text.trim()) ?? 0.0);
+
+    if (name.isEmpty) {
+      _showSnackBar('Please enter a tableware name (e.g. Plates, Forks, Spoons, Glasses).', isError: true);
+      return;
+    }
+
+    setState(() {
+      final existingIndex = _tablewareItems.indexWhere(
+            (t) => t['name'].toString().toLowerCase() == name.toLowerCase(),
+      );
+      if (existingIndex >= 0) {
+        final current = (double.tryParse(_tablewareItems[existingIndex]['stock'].toString()) ?? 0.0);
+        _tablewareItems[existingIndex]['stock'] = current + (stock > 0 ? stock : 1.0);
+        if (cost > 0) _tablewareItems[existingIndex]['unitCost'] = cost;
+      } else {
+        _tablewareItems.add({
+          'id': 'tw_${DateTime.now().millisecondsSinceEpoch}',
+          'name': name,
+          'category': category,
+          'stock': stock,
+          'minAlert': alert,
+          'unitCost': cost,
+        });
+      }
+      if (presetName == null) {
+        _twNameCtrl.clear();
+        _twStockCtrl.clear();
+        _twCostCtrl.clear();
+      }
+    });
+
+    _showSnackBar('"$name" added/updated in Tableware & Utensils!');
+  }
+
+  void _showRestockTablewareDialog(Map<String, dynamic> item) {
+    final addCtrl = TextEditingController();
+    final costCtrl = TextEditingController(text: (item['unitCost'] ?? 0.0).toString());
+    final alertCtrl = TextEditingController(text: (item['minAlert'] ?? 10.0).toString());
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text('Restock Tableware: ${item['name']}'),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: addCtrl,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: _fieldDecoration(
+                  label: 'Quantity to Add (pcs)',
+                  hint: 'e.g. 12',
+                  icon: Icons.add_circle_outline,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: costCtrl,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: _fieldDecoration(
+                  label: 'Unit Replacement Cost (\$)',
+                  icon: Icons.attach_money,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: alertCtrl,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: _fieldDecoration(
+                  label: 'Low-Stock Alert (pcs)',
+                  icon: Icons.notifications_none_rounded,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          ElevatedButton(
+            style: _primaryButtonStyle(backgroundColor: Colors.green.shade700),
+            onPressed: () {
+              final added = double.tryParse(addCtrl.text.trim()) ?? 0.0;
+              final newCost = double.tryParse(costCtrl.text.trim());
+              final newAlert = double.tryParse(alertCtrl.text.trim());
+              if (added <= 0) {
+                _showSnackBar('Enter a quantity greater than 0.', isError: true);
+                return;
+              }
+              setState(() {
+                final current = double.tryParse(item['stock'].toString()) ?? 0.0;
+                item['stock'] = current + added;
+                if (newCost != null) item['unitCost'] = newCost;
+                if (newAlert != null) item['minAlert'] = newAlert;
+              });
+              Navigator.pop(ctx);
+              _showSnackBar('Added $added ${item['name']} to stock!');
+            },
+            child: const Text('Save Restock'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showReportBrokenDialog({Map<String, dynamic>? preselectedTableware}) {
+    final workerNames = _getWorkerNames();
+    String? selectedWorker = workerNames.isNotEmpty ? workerNames.first : null;
+    final customWorkerCtrl = TextEditingController();
+
+    final String selectedObject = preselectedTableware != null ? preselectedTableware['name'].toString() : '';
+    final objectCtrl = TextEditingController(text: selectedObject);
+    final qtyCtrl = TextEditingController(text: '1');
+    final unitValueCtrl = TextEditingController(
+      text: preselectedTableware != null ? (preselectedTableware['unitCost'] ?? '0').toString() : '0',
+    );
+    final notesCtrl = TextEditingController();
+
+    String responsibilityDecision = 'PAY';
+    bool deductFromTableware = preselectedTableware != null;
+    String? linkedTablewareId = preselectedTableware?['id']?.toString();
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final qty = double.tryParse(qtyCtrl.text.trim()) ?? 0.0;
+          final unitCost = double.tryParse(unitValueCtrl.text.trim()) ?? 0.0;
+          final totalDamageValue = qty * unitCost;
+          final effectiveWorker = selectedWorker ?? customWorkerCtrl.text.trim();
+
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.red.shade50,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(Icons.broken_image_rounded, color: Colors.red.shade700),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Report Broken Item', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                      Text(
+                        'Select worker, item broken, and decide if they pay or are forgiven',
+                        style: TextStyle(fontSize: 12, color: Colors.grey, fontWeight: FontWeight.normal),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 540,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (workerNames.isNotEmpty) ...[
+                      DropdownButtonFormField<String>(
+                        value: selectedWorker,
+                        isExpanded: true,
+                        decoration: _fieldDecoration(
+                          label: 'Worker Who Broke It',
+                          icon: Icons.person_outline,
+                        ),
+                        items: workerNames
+                            .map((w) => DropdownMenuItem<String>(value: w, child: Text(w)))
+                            .toList(),
+                        onChanged: (val) => setDialogState(() => selectedWorker = val),
+                      ),
+                    ] else ...[
+                      TextField(
+                        controller: customWorkerCtrl,
+                        onChanged: (_) => setDialogState(() {}),
+                        decoration: _fieldDecoration(
+                          label: 'Worker Name',
+                          hint: 'Enter worker name',
+                          icon: Icons.person_outline,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: _tablewareItems.map((tw) {
+                        final isSelected =
+                            objectCtrl.text.trim().toLowerCase() == tw['name'].toString().toLowerCase();
+                        return ChoiceChip(
+                          label: Text(tw['name'].toString()),
+                          selected: isSelected,
+                          selectedColor: _accentBlue,
+                          labelStyle: TextStyle(
+                            color: isSelected ? Colors.white : Colors.black87,
+                            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                          ),
+                          onSelected: (_) {
+                            setDialogState(() {
+                              objectCtrl.text = tw['name'].toString();
+                              unitValueCtrl.text = (tw['unitCost'] ?? 0.0).toString();
+                              linkedTablewareId = tw['id'].toString();
+                              deductFromTableware = true;
+                            });
+                          },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: objectCtrl,
+                      onChanged: (_) => setDialogState(() {}),
+                      decoration: _fieldDecoration(
+                        label: 'Broken Object (Plate, Glass, Fork, Spoon, etc.)',
+                        hint: 'e.g. Broken Plate or Wine Glass',
+                        icon: Icons.restaurant_menu,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: qtyCtrl,
+                            onChanged: (_) => setDialogState(() {}),
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            decoration: _fieldDecoration(
+                              label: 'Quantity Broken',
+                              hint: '1',
+                              icon: Icons.numbers,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: TextField(
+                            controller: unitValueCtrl,
+                            onChanged: (_) => setDialogState(() {}),
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            decoration: _fieldDecoration(
+                              label: 'Cost / Value Each (\$)',
+                              hint: '0.00',
+                              icon: Icons.attach_money,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    const Text(
+                      'Worker Responsibility Decision',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment(
+                            value: 'PAY',
+                            icon: Icon(Icons.payments_outlined, size: 18),
+                            label: Text('Worker Pays'),
+                          ),
+                          ButtonSegment(
+                            value: 'FORGIVEN',
+                            icon: Icon(Icons.volunteer_activism_outlined, size: 18),
+                            label: Text('Forgiven (Waived)'),
+                          ),
+                        ],
+                        selected: {responsibilityDecision},
+                        onSelectionChanged: (sel) {
+                          setDialogState(() => responsibilityDecision = sel.first);
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      activeColor: _primaryBlue,
+                      value: deductFromTableware,
+                      onChanged: (v) => setDialogState(() => deductFromTableware = v ?? false),
+                      title: const Text(
+                        'Deduct broken quantity from Tableware stock (if matching item exists)',
+                        style: TextStyle(fontSize: 12.5),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: notesCtrl,
+                      decoration: _fieldDecoration(
+                        label: 'Notes / Incident Details (Optional)',
+                        hint: 'e.g. Slipped while clearing Table 4',
+                        icon: Icons.notes_rounded,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: responsibilityDecision == 'PAY' ? Colors.amber.shade50 : Colors.green.shade50,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: responsibilityDecision == 'PAY' ? Colors.amber.shade300 : Colors.green.shade300,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            responsibilityDecision == 'PAY'
+                                ? 'Charged to ${effectiveWorker.isEmpty ? 'Worker' : effectiveWorker}:'
+                                : '${effectiveWorker.isEmpty ? 'Worker' : effectiveWorker} is FORGIVEN:',
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                          ),
+                          Text(
+                            responsibilityDecision == 'PAY'
+                                ? '\$${totalDamageValue.toStringAsFixed(2)}'
+                                : '\$0.00 (Waived / Value: \$${totalDamageValue.toStringAsFixed(2)})',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                              color: responsibilityDecision == 'PAY' ? Colors.red.shade800 : Colors.green.shade800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+              ElevatedButton.icon(
+                style: _primaryButtonStyle(backgroundColor: Colors.red.shade700),
+                onPressed: () {
+                  final workerName = (selectedWorker ?? customWorkerCtrl.text).trim();
+                  final itemName = objectCtrl.text.trim();
+                  final brokenQty = double.tryParse(qtyCtrl.text.trim()) ?? 0.0;
+                  final costEach = double.tryParse(unitValueCtrl.text.trim()) ?? 0.0;
+
+                  if (workerName.isEmpty) {
+                    _showSnackBar('Please select or enter the worker who broke the item.', isError: true);
+                    return;
+                  }
+                  if (itemName.isEmpty || brokenQty <= 0) {
+                    _showSnackBar('Please enter the broken item and a quantity greater than 0.', isError: true);
+                    return;
+                  }
+
+                  setState(() {
+                    if (deductFromTableware) {
+                      final matchIndex = _tablewareItems.indexWhere((tw) =>
+                      (linkedTablewareId != null && tw['id'].toString() == linkedTablewareId) ||
+                          tw['name'].toString().toLowerCase() == itemName.toLowerCase());
+                      if (matchIndex >= 0) {
+                        final currentStock =
+                            double.tryParse(_tablewareItems[matchIndex]['stock'].toString()) ?? 0.0;
+                        _tablewareItems[matchIndex]['stock'] =
+                            (currentStock - brokenQty).clamp(0.0, double.infinity);
+                      }
+                    }
+
+                    _breakageReports.insert(0, {
+                      'id': 'brk_${DateTime.now().millisecondsSinceEpoch}',
+                      'workerName': workerName,
+                      'itemName': itemName,
+                      'quantity': brokenQty,
+                      'unitCost': costEach,
+                      'totalAmount': brokenQty * costEach,
+                      'decision': responsibilityDecision,
+                      'notes': notesCtrl.text.trim(),
+                      'createdAt': DateTime.now(),
+                    });
+                  });
+
+                  Navigator.pop(ctx);
+                  setState(() => _activeSubTab = 'breakage');
+                  _showSnackBar(
+                    responsibilityDecision == 'PAY'
+                        ? 'Logged broken $itemName for $workerName (Charged \$${(brokenQty * costEach).toStringAsFixed(2)}).'
+                        : 'Logged broken $itemName for $workerName (Forgiven).',
+                  );
+                },
+                icon: const Icon(Icons.save_outlined, size: 18),
+                label: const Text('Submit Breakage Report'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _exportCsv(String endpoint) async {
     final uri = Uri.parse('${ApiConfig.baseUrl}$endpoint');
     try {
@@ -303,7 +841,7 @@ class _DesktopInventoryViewState extends State<DesktopInventoryView> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade700, foregroundColor: Colors.white),
+            style: _primaryButtonStyle(backgroundColor: Colors.red.shade700),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Delete'),
           ),
@@ -324,7 +862,6 @@ class _DesktopInventoryViewState extends State<DesktopInventoryView> {
     }
   }
 
-  // --- SUB-RECIPE FORMULA DIALOG (DEFINE RAW INGREDIENTS + BATCH YIELD) ---
   void _showSubRecipeFormulaDialog(Map<String, dynamic> subRecipe) {
     showDialog(
       context: context,
@@ -340,7 +877,6 @@ class _DesktopInventoryViewState extends State<DesktopInventoryView> {
     );
   }
 
-  // --- PRODUCE / COOK BATCH DIALOG ---
   void _showProduceBatchDialog(Map<String, dynamic> subRecipe) {
     showDialog(
       context: context,
@@ -431,10 +967,10 @@ class _DesktopInventoryViewState extends State<DesktopInventoryView> {
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: Colors.green.shade50,
+                    color: _softBlueBg,
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: Icon(Icons.inventory_rounded, color: Colors.green.shade800),
+                  child: Icon(Icons.inventory_rounded, color: _primaryBlue),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -486,7 +1022,6 @@ class _DesktopInventoryViewState extends State<DesktopInventoryView> {
                       ),
                     ),
                     const SizedBox(height: 16),
-
                     if (mode == 'bulk') ...[
                       Row(
                         children: [
@@ -572,6 +1107,7 @@ class _DesktopInventoryViewState extends State<DesktopInventoryView> {
                           dense: true,
                           contentPadding: EdgeInsets.zero,
                           controlAffinity: ListTileControlAffinity.leading,
+                          activeColor: _primaryBlue,
                           value: useWeightedAvg,
                           onChanged: (val) => setDialogState(() => useWeightedAvg = val ?? true),
                           title: Text(
@@ -612,7 +1148,6 @@ class _DesktopInventoryViewState extends State<DesktopInventoryView> {
                         ],
                       ),
                     ],
-
                     const SizedBox(height: 12),
                     Row(
                       children: [
@@ -641,15 +1176,12 @@ class _DesktopInventoryViewState extends State<DesktopInventoryView> {
                       ],
                     ),
                     const SizedBox(height: 14),
-
                     Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [Colors.blue.shade50, Colors.teal.shade50],
-                        ),
+                        color: _softBlueBg,
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Colors.blue.shade200),
+                        border: Border.all(color: _softBlueBorder),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -657,7 +1189,7 @@ class _DesktopInventoryViewState extends State<DesktopInventoryView> {
                           if (mode == 'bulk') ...[
                             Text(
                               'Box Breakdown: ${totalContainers.toStringAsFixed(0)} containers  =  +${addedStock.toStringAsFixed(2)} $baseAbbr  (Invoice: \$${totalBoxInvoice.toStringAsFixed(2)})',
-                              style: TextStyle(fontSize: 12, color: Colors.blue.shade900, fontWeight: FontWeight.w500),
+                              style: TextStyle(fontSize: 12, color: _primaryBlue, fontWeight: FontWeight.w500),
                             ),
                             const SizedBox(height: 6),
                           ],
@@ -666,7 +1198,7 @@ class _DesktopInventoryViewState extends State<DesktopInventoryView> {
                             children: [
                               Text(
                                 'Resulting Stock: ${previewTotal.toStringAsFixed(2)} $baseAbbr',
-                                style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blue.shade900, fontSize: 14),
+                                style: TextStyle(fontWeight: FontWeight.bold, color: _primaryBlue, fontSize: 14),
                               ),
                               Text(
                                 'Unit Cost: \$${effectiveUnitCost.toStringAsFixed(4)} / $baseAbbr',
@@ -685,12 +1217,7 @@ class _DesktopInventoryViewState extends State<DesktopInventoryView> {
             actions: [
               TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
               ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.green.shade700,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
+                style: _primaryButtonStyle(backgroundColor: Colors.green.shade700),
                 onPressed: () async {
                   final newAlert = double.tryParse(alertCtrl.text.trim());
 
@@ -773,7 +1300,7 @@ class _DesktopInventoryViewState extends State<DesktopInventoryView> {
       SnackBar(
         content: Text(text),
         behavior: SnackBarBehavior.floating,
-        backgroundColor: isError ? Colors.red.shade700 : Colors.green.shade700,
+        backgroundColor: isError ? Colors.red.shade600 : Colors.green.shade600,
       ),
     );
   }
@@ -788,24 +1315,13 @@ class _DesktopInventoryViewState extends State<DesktopInventoryView> {
     return Expanded(
       child: Container(
         padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: Colors.grey.shade200),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.03),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
+        decoration: _cardDecoration(),
         child: Row(
           children: [
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: accentColor.withOpacity(0.1),
+                color: accentColor.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Icon(icon, color: accentColor, size: 26),
@@ -817,7 +1333,7 @@ class _DesktopInventoryViewState extends State<DesktopInventoryView> {
                 children: [
                   Text(
                     title,
-                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600, fontWeight: FontWeight.w600),
+                    style: TextStyle(fontSize: 12, color: Colors.blueGrey.shade600, fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 4),
                   Text(
@@ -828,7 +1344,7 @@ class _DesktopInventoryViewState extends State<DesktopInventoryView> {
                   const SizedBox(height: 2),
                   Text(
                     subtitle,
-                    style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+                    style: TextStyle(fontSize: 11, color: Colors.blueGrey.shade400),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],
@@ -840,9 +1356,619 @@ class _DesktopInventoryViewState extends State<DesktopInventoryView> {
     );
   }
 
+  Widget _buildSubNavigationBar() {
+    final totalCharged = _breakageReports
+        .where((r) => r['decision'] == 'PAY')
+        .fold(0.0, (sum, r) => sum + ((double.tryParse(r['totalAmount'].toString()) ?? 0.0)));
+    final forgivenCount = _breakageReports.where((r) => r['decision'] == 'FORGIVEN').length;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: _cardDecoration(),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 12,
+        runSpacing: 10,
+        children: [
+          SegmentedButton<String>(
+            style: SegmentedButton.styleFrom(
+              selectedBackgroundColor: _primaryBlue,
+              selectedForegroundColor: Colors.white,
+              side: BorderSide(color: _softBlueBorder),
+            ),
+            segments: [
+              const ButtonSegment(
+                value: 'stock',
+                icon: Icon(Icons.kitchen_rounded, size: 17),
+                label: Text('Ingredients & Prep'),
+              ),
+              ButtonSegment(
+                value: 'tableware',
+                icon: const Icon(Icons.dining_rounded, size: 17),
+                label: Text('Tableware (${_tablewareItems.length})'),
+              ),
+              ButtonSegment(
+                value: 'breakage',
+                icon: const Icon(Icons.broken_image_outlined, size: 17),
+                label: Text('Breakage Reports (${_breakageReports.length})'),
+              ),
+            ],
+            selected: {_activeSubTab},
+            onSelectionChanged: (sel) => setState(() => _activeSubTab = sel.first),
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_breakageReports.isNotEmpty) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: _softBlueBg,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: _softBlueBorder),
+                  ),
+                  child: Text(
+                    'Charged: \$${totalCharged.toStringAsFixed(2)}  •  Forgiven: $forgivenCount',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _primaryBlue),
+                  ),
+                ),
+                const SizedBox(width: 10),
+              ],
+              ElevatedButton.icon(
+                style: _primaryButtonStyle(backgroundColor: Colors.red.shade600),
+                onPressed: () => _showReportBrokenDialog(),
+                icon: const Icon(Icons.broken_image_rounded, size: 18),
+                label: const Text('Report Broken Item', style: TextStyle(fontWeight: FontWeight.bold)),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTablewareTab() {
+    final filteredTw = _tablewareItems.where((tw) {
+      final name = tw['name'].toString().toLowerCase();
+      final matchesSearch =
+          _tablewareSearchQuery.isEmpty || name.contains(_tablewareSearchQuery.toLowerCase());
+      final matchesCat =
+          _tablewareCategoryFilter == 'ALL' || tw['category'].toString() == _tablewareCategoryFilter;
+      return matchesSearch && matchesCat;
+    }).toList();
+
+    final totalTwUnits = _tablewareItems.fold(
+      0.0,
+          (sum, tw) => sum + (double.tryParse(tw['stock'].toString()) ?? 0.0),
+    );
+    final totalTwValue = _tablewareItems.fold(
+      0.0,
+          (sum, tw) =>
+      sum +
+          ((double.tryParse(tw['stock'].toString()) ?? 0.0) *
+              (double.tryParse(tw['unitCost'].toString()) ?? 0.0)),
+    );
+    final lowTwCount = _tablewareItems.where((tw) {
+      final s = double.tryParse(tw['stock'].toString()) ?? 0.0;
+      final a = double.tryParse(tw['minAlert'].toString()) ?? 0.0;
+      return s <= 0 || (a > 0 && s <= a);
+    }).length;
+
+    const presets = [
+      {'name': 'Plates', 'category': 'Plates', 'cost': 4.50},
+      {'name': 'Forks', 'category': 'Cutlery', 'cost': 1.20},
+      {'name': 'Spoons', 'category': 'Cutlery', 'cost': 1.20},
+      {'name': 'Knives', 'category': 'Cutlery', 'cost': 1.40},
+      {'name': 'Glasses', 'category': 'Glassware', 'cost': 2.25},
+      {'name': 'Coffee Cups', 'category': 'Glassware', 'cost': 2.50},
+      {'name': 'Bowls', 'category': 'Plates', 'cost': 3.50},
+      {'name': 'Serving Trays', 'category': 'Service', 'cost': 9.00},
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            _buildKpiCard(
+              title: 'Tableware Types',
+              value: '${_tablewareItems.length}',
+              subtitle: 'Plates, forks, spoons, glasses & more',
+              icon: Icons.dining_rounded,
+              accentColor: _primaryBlue,
+            ),
+            const SizedBox(width: 16),
+            _buildKpiCard(
+              title: 'Total Pieces in Stock',
+              value: totalTwUnits.toStringAsFixed(0),
+              subtitle: 'Dining room & bar service items',
+              icon: Icons.layers_outlined,
+              accentColor: _accentBlue,
+            ),
+            const SizedBox(width: 16),
+            _buildKpiCard(
+              title: 'Tableware Value',
+              value: '\$${totalTwValue.toStringAsFixed(2)}',
+              subtitle: 'Estimated replacement value',
+              icon: Icons.monetization_on_outlined,
+              accentColor: Colors.blue.shade600,
+            ),
+            const SizedBox(width: 16),
+            _buildKpiCard(
+              title: 'Low / Out Tableware',
+              value: '$lowTwCount',
+              subtitle: lowTwCount > 0 ? 'Needs restock or replacement' : 'All tableware healthy',
+              icon: lowTwCount > 0 ? Icons.warning_amber_rounded : Icons.check_circle_rounded,
+              accentColor: lowTwCount > 0 ? Colors.red.shade600 : Colors.green.shade600,
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        Container(
+          padding: const EdgeInsets.all(22),
+          decoration: _cardDecoration(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Register Restaurant Tableware & Utensils',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Add plates, forks, spoons, knives, glasses, cups, bowls, or trays—or tap a quick preset.',
+                style: TextStyle(fontSize: 12, color: Colors.blueGrey.shade600),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: presets.map((p) {
+                  return ActionChip(
+                    avatar: Icon(Icons.add, size: 16, color: _primaryBlue),
+                    label: Text(
+                      '+ ${p['name']}',
+                      style: TextStyle(color: _primaryBlue, fontWeight: FontWeight.w600),
+                    ),
+                    backgroundColor: _softBlueBg,
+                    side: BorderSide(color: _softBlueBorder),
+                    onPressed: () => _addTablewareItem(
+                      presetName: p['name'] as String,
+                      presetCategory: p['category'] as String,
+                      presetCost: p['cost'] as double,
+                    ),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: TextField(
+                      controller: _twNameCtrl,
+                      decoration: _fieldDecoration(
+                        label: 'Item Name',
+                        hint: 'e.g. Dessert Plates, Soup Spoons, Wine Glasses',
+                        icon: Icons.dining_rounded,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      value: _twCategory,
+                      isExpanded: true,
+                      decoration: _fieldDecoration(label: 'Category', icon: Icons.category_outlined),
+                      items: ['Plates', 'Cutlery', 'Glassware', 'Service']
+                          .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setState(() => _twCategory = v);
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: _twStockCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: _fieldDecoration(
+                        label: 'Initial Qty (pcs)',
+                        hint: '24',
+                        icon: Icons.numbers,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: _twCostCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: _fieldDecoration(
+                        label: 'Cost Each (\$)',
+                        hint: '2.50',
+                        icon: Icons.attach_money,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: _twAlertCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: _fieldDecoration(
+                        label: 'Low Alert',
+                        hint: '10',
+                        icon: Icons.notifications_none_rounded,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Align(
+                alignment: Alignment.centerRight,
+                child: ElevatedButton.icon(
+                  style: _primaryButtonStyle(),
+                  onPressed: () => _addTablewareItem(),
+                  icon: const Icon(Icons.add_circle_outline, size: 18),
+                  label: const Text('Add Tableware Item', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+        Container(
+          padding: const EdgeInsets.all(22),
+          decoration: _cardDecoration(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  const Text(
+                    'Dining Room & Kitchen Tableware Stock',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      SizedBox(
+                        width: 220,
+                        height: 40,
+                        child: TextField(
+                          controller: _tablewareSearchCtrl,
+                          onChanged: (v) => setState(() => _tablewareSearchQuery = v),
+                          decoration: InputDecoration(
+                            hintText: 'Search plates, forks...',
+                            prefixIcon: Icon(Icons.search, size: 18, color: _primaryBlue),
+                            filled: true,
+                            fillColor: _surfaceTint,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              borderSide: BorderSide(color: _slateBorder),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              borderSide: BorderSide(color: _slateBorder),
+                            ),
+                          ),
+                        ),
+                      ),
+                      SegmentedButton<String>(
+                        style: SegmentedButton.styleFrom(
+                          selectedBackgroundColor: _primaryBlue,
+                          selectedForegroundColor: Colors.white,
+                          side: BorderSide(color: _softBlueBorder),
+                        ),
+                        segments: const [
+                          ButtonSegment(value: 'ALL', label: Text('All')),
+                          ButtonSegment(value: 'Plates', label: Text('Plates')),
+                          ButtonSegment(value: 'Cutlery', label: Text('Cutlery')),
+                          ButtonSegment(value: 'Glassware', label: Text('Glassware')),
+                        ],
+                        selected: {_tablewareCategoryFilter},
+                        onSelectionChanged: (sel) => setState(() => _tablewareCategoryFilter = sel.first),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: DataTable(
+                  headingRowColor: WidgetStateProperty.all(_softBlueBg),
+                  columns: const [
+                    DataColumn(label: Text('Item', style: TextStyle(fontWeight: FontWeight.bold))),
+                    DataColumn(label: Text('Category', style: TextStyle(fontWeight: FontWeight.bold))),
+                    DataColumn(label: Text('In Stock', style: TextStyle(fontWeight: FontWeight.bold))),
+                    DataColumn(label: Text('Unit Cost', style: TextStyle(fontWeight: FontWeight.bold))),
+                    DataColumn(label: Text('Total Value', style: TextStyle(fontWeight: FontWeight.bold))),
+                    DataColumn(label: Text('Min. Alert', style: TextStyle(fontWeight: FontWeight.bold))),
+                    DataColumn(label: Text('Actions', style: TextStyle(fontWeight: FontWeight.bold))),
+                  ],
+                  rows: filteredTw.map((tw) {
+                    final stock = double.tryParse(tw['stock'].toString()) ?? 0.0;
+                    final cost = double.tryParse(tw['unitCost'].toString()) ?? 0.0;
+                    final alert = double.tryParse(tw['minAlert'].toString()) ?? 0.0;
+                    final isLow = stock <= 0 || (alert > 0 && stock <= alert);
+
+                    return DataRow(
+                      cells: [
+                        DataCell(Text(tw['name'].toString(), style: const TextStyle(fontWeight: FontWeight.bold))),
+                        DataCell(Text(tw['category'].toString())),
+                        DataCell(
+                          Text(
+                            '${stock.toStringAsFixed(0)} pcs',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: isLow ? Colors.red.shade700 : Colors.green.shade700,
+                            ),
+                          ),
+                        ),
+                        DataCell(Text('\$${cost.toStringAsFixed(2)}')),
+                        DataCell(
+                          Text(
+                            '\$${(stock * cost).toStringAsFixed(2)}',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                        DataCell(Text('${alert.toStringAsFixed(0)} pcs')),
+                        DataCell(
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              ElevatedButton.icon(
+                                style: _primaryButtonStyle(backgroundColor: Colors.green.shade600),
+                                onPressed: () => _showRestockTablewareDialog(tw),
+                                icon: const Icon(Icons.add, size: 16),
+                                label: const Text('Restock'),
+                              ),
+                              const SizedBox(width: 8),
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: Colors.red.shade700,
+                                  side: BorderSide(color: Colors.red.shade200),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                ),
+                                onPressed: () => _showReportBrokenDialog(preselectedTableware: tw),
+                                icon: const Icon(Icons.broken_image_outlined, size: 16),
+                                label: const Text('Report Broken'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    );
+                  }).toList(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBreakageTab() {
+    final workerNames = _getWorkerNames();
+    final filteredReports = _breakageReports.where((r) {
+      final matchesDecision =
+          _breakageDecisionFilter == 'ALL' || r['decision'].toString() == _breakageDecisionFilter;
+      final matchesWorker =
+          _breakageWorkerFilter == 'ALL' || r['workerName'].toString() == _breakageWorkerFilter;
+      return matchesDecision && matchesWorker;
+    }).toList();
+
+    final totalCharged = _breakageReports
+        .where((r) => r['decision'] == 'PAY')
+        .fold(0.0, (sum, r) => sum + (double.tryParse(r['totalAmount'].toString()) ?? 0.0));
+    final totalForgivenValue = _breakageReports
+        .where((r) => r['decision'] == 'FORGIVEN')
+        .fold(0.0, (sum, r) => sum + (double.tryParse(r['totalAmount'].toString()) ?? 0.0));
+    final payCount = _breakageReports.where((r) => r['decision'] == 'PAY').length;
+    final forgivenCount = _breakageReports.where((r) => r['decision'] == 'FORGIVEN').length;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            _buildKpiCard(
+              title: 'Total Breakage Reports',
+              value: '${_breakageReports.length}',
+              subtitle: '$payCount charged  •  $forgivenCount forgiven',
+              icon: Icons.broken_image_rounded,
+              accentColor: Colors.red.shade600,
+            ),
+            const SizedBox(width: 16),
+            _buildKpiCard(
+              title: 'Amount Worker Pays',
+              value: '\$${totalCharged.toStringAsFixed(2)}',
+              subtitle: 'Assigned to workers to pay',
+              icon: Icons.payments_outlined,
+              accentColor: Colors.orange.shade700,
+            ),
+            const SizedBox(width: 16),
+            _buildKpiCard(
+              title: 'Forgiven (Waived) Value',
+              value: '\$${totalForgivenValue.toStringAsFixed(2)}',
+              subtitle: '$forgivenCount incidents forgiven',
+              icon: Icons.volunteer_activism_outlined,
+              accentColor: Colors.green.shade600,
+            ),
+            const SizedBox(width: 16),
+            _buildKpiCard(
+              title: 'Registered Workers',
+              value: '${workerNames.length}',
+              subtitle: 'Available in breakage selector',
+              icon: Icons.groups_outlined,
+              accentColor: _primaryBlue,
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        Container(
+          padding: const EdgeInsets.all(22),
+          decoration: _cardDecoration(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  const Text(
+                    'Broken Items & Worker Responsibility Log',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      SizedBox(
+                        width: 210,
+                        child: DropdownButtonFormField<String>(
+                          value: _breakageWorkerFilter,
+                          isExpanded: true,
+                          decoration: _fieldDecoration(label: 'Filter Worker'),
+                          items: [
+                            const DropdownMenuItem(value: 'ALL', child: Text('All Workers')),
+                            ...workerNames.map((w) => DropdownMenuItem(value: w, child: Text(w))),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) setState(() => _breakageWorkerFilter = v);
+                          },
+                        ),
+                      ),
+                      SegmentedButton<String>(
+                        style: SegmentedButton.styleFrom(
+                          selectedBackgroundColor: _primaryBlue,
+                          selectedForegroundColor: Colors.white,
+                          side: BorderSide(color: _softBlueBorder),
+                        ),
+                        segments: const [
+                          ButtonSegment(value: 'ALL', label: Text('All')),
+                          ButtonSegment(value: 'PAY', label: Text('Pays')),
+                          ButtonSegment(value: 'FORGIVEN', label: Text('Forgiven')),
+                        ],
+                        selected: {_breakageDecisionFilter},
+                        onSelectionChanged: (sel) => setState(() => _breakageDecisionFilter = sel.first),
+                      ),
+                      ElevatedButton.icon(
+                        style: _primaryButtonStyle(backgroundColor: Colors.red.shade600),
+                        onPressed: () => _showReportBrokenDialog(),
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('Report Broken Item'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              if (filteredReports.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 36),
+                  child: Center(
+                    child: Text(
+                      'No breakage reports yet. Tap "Report Broken Item" to log a broken plate, glass, fork, or spoon.',
+                      style: TextStyle(color: Colors.blueGrey.shade600),
+                    ),
+                  ),
+                )
+              else
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: DataTable(
+                    headingRowColor: WidgetStateProperty.all(_softBlueBg),
+                    columns: const [
+                      DataColumn(label: Text('Date & Time', style: TextStyle(fontWeight: FontWeight.bold))),
+                      DataColumn(label: Text('Worker', style: TextStyle(fontWeight: FontWeight.bold))),
+                      DataColumn(label: Text('Broken Object', style: TextStyle(fontWeight: FontWeight.bold))),
+                      DataColumn(label: Text('Qty', style: TextStyle(fontWeight: FontWeight.bold))),
+                      DataColumn(label: Text('Value', style: TextStyle(fontWeight: FontWeight.bold))),
+                      DataColumn(label: Text('Decision', style: TextStyle(fontWeight: FontWeight.bold))),
+                      DataColumn(label: Text('Notes', style: TextStyle(fontWeight: FontWeight.bold))),
+                      DataColumn(label: Text('Toggle', style: TextStyle(fontWeight: FontWeight.bold))),
+                    ],
+                    rows: filteredReports.map((r) {
+                      final isPay = r['decision'] == 'PAY';
+                      final qty = double.tryParse(r['quantity'].toString()) ?? 0.0;
+                      final total = double.tryParse(r['totalAmount'].toString()) ?? 0.0;
+                      final dt = r['createdAt'] is DateTime
+                          ? _formatTimestamp((r['createdAt'] as DateTime).toIso8601String())
+                          : '';
+
+                      return DataRow(
+                        cells: [
+                          DataCell(Text(dt)),
+                          DataCell(Text(r['workerName'].toString(), style: const TextStyle(fontWeight: FontWeight.bold))),
+                          DataCell(Text(r['itemName'].toString())),
+                          DataCell(Text(qty.toStringAsFixed(0))),
+                          DataCell(Text('\$${total.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold))),
+                          DataCell(
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: isPay ? Colors.red.shade50 : Colors.green.shade50,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: isPay ? Colors.red.shade200 : Colors.green.shade200,
+                                ),
+                              ),
+                              child: Text(
+                                isPay ? 'WORKER PAYS' : 'FORGIVEN',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: isPay ? Colors.red.shade800 : Colors.green.shade800,
+                                ),
+                              ),
+                            ),
+                          ),
+                          DataCell(Text((r['notes'] ?? '').toString().isEmpty ? '—' : r['notes'].toString())),
+                          DataCell(
+                            TextButton(
+                              style: TextButton.styleFrom(foregroundColor: _primaryBlue),
+                              onPressed: () {
+                                setState(() {
+                                  r['decision'] = isPay ? 'FORGIVEN' : 'PAY';
+                                });
+                              },
+                              child: Text(isPay ? 'Mark Forgiven' : 'Mark Pay'),
+                            ),
+                          ),
+                        ],
+                      );
+                    }).toList(),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (_isLoading) return const Center(child: CircularProgressIndicator());
+    if (_isLoading) {
+      return Center(child: CircularProgressIndicator(color: _primaryBlue));
+    }
 
     double totalStockValuation = 0.0;
     int outOfStockCount = 0;
@@ -896,974 +2022,926 @@ class _DesktopInventoryViewState extends State<DesktopInventoryView> {
     )
         : null;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 0. TOP KPI SUMMARY CARDS
-          Row(
-            children: [
-              _buildKpiCard(
-                title: 'Inventory Items',
-                value: '${_inventory.length}',
-                subtitle: '$subRecipeCount prep sub-recipes',
-                icon: Icons.kitchen_rounded,
-                accentColor: Colors.blue.shade700,
-              ),
-              const SizedBox(width: 16),
-              _buildKpiCard(
-                title: 'Total Stock Value',
-                value: '\$${totalStockValuation.toStringAsFixed(2)}',
-                subtitle: 'Raw & prepared on-hand',
-                icon: Icons.account_balance_wallet_rounded,
-                accentColor: Colors.teal.shade700,
-              ),
-              const SizedBox(width: 16),
-              _buildKpiCard(
-                title: 'Low / Out of Stock',
-                value: '${lowStockItems.length}',
-                subtitle: outOfStockCount > 0 ? '$outOfStockCount completely out' : 'All thresholds healthy',
-                icon: lowStockItems.isNotEmpty ? Icons.warning_amber_rounded : Icons.check_circle_rounded,
-                accentColor: lowStockItems.isNotEmpty ? Colors.red.shade700 : Colors.green.shade700,
-              ),
-              const SizedBox(width: 16),
-              _buildKpiCard(
-                title: 'Recent Movements',
-                value: '${_logs.length}',
-                subtitle: 'Restocks, preps & audits',
-                icon: Icons.history_rounded,
-                accentColor: Colors.indigo.shade600,
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-
-          // 1. LOW-STOCK ALERT BANNER WITH QUICK ACTION CHIPS
-          if (lowStockItems.isNotEmpty) ...[
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.red.shade50,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: Colors.red.shade200, width: 1.5),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+    return Container(
+      color: _surfaceTint,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildSubNavigationBar(),
+            const SizedBox(height: 20),
+            if (_activeSubTab == 'tableware') ...[
+              _buildTablewareTab(),
+            ] else if (_activeSubTab == 'breakage') ...[
+              _buildBreakageTab(),
+            ] else ...[
+              Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(color: Colors.red.shade100, borderRadius: BorderRadius.circular(10)),
-                    child: Icon(Icons.warning_amber_rounded, color: Colors.red.shade800, size: 24),
+                  _buildKpiCard(
+                    title: 'Inventory Items',
+                    value: '${_inventory.length}',
+                    subtitle: '$subRecipeCount prep sub-recipes',
+                    icon: Icons.kitchen_rounded,
+                    accentColor: _primaryBlue,
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Action Required: ${lowStockItems.length} ${lowStockItems.length == 1 ? 'item needs' : 'items need'} restocking or prep',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.red.shade900),
-                        ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: lowStockItems.map((item) {
-                            final bool isSub = item['is_sub_recipe'] == true;
-                            return ActionChip(
-                              avatar: Icon(
-                                isSub ? Icons.soup_kitchen : Icons.add_circle,
-                                size: 16,
-                                color: isSub ? Colors.deepPurple.shade700 : Colors.red.shade800,
-                              ),
-                              label: Text(
-                                '${item['name']} (${item['current_stock']} ${item['abbreviation']} left)${isSub ? ' — Cook Batch' : ''}',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  color: isSub ? Colors.deepPurple.shade900 : Colors.red.shade900,
-                                  fontSize: 12,
-                                ),
-                              ),
-                              backgroundColor: Colors.white,
-                              side: BorderSide(color: isSub ? Colors.deepPurple.shade200 : Colors.red.shade300),
-                              onPressed: () => isSub ? _showProduceBatchDialog(item) : _showRestockDialog(item),
-                            );
-                          }).toList(),
-                        ),
-                      ],
-                    ),
+                  const SizedBox(width: 16),
+                  _buildKpiCard(
+                    title: 'Total Stock Value',
+                    value: '\$${totalStockValuation.toStringAsFixed(2)}',
+                    subtitle: 'Raw & prepared on-hand',
+                    icon: Icons.account_balance_wallet_rounded,
+                    accentColor: _accentBlue,
+                  ),
+                  const SizedBox(width: 16),
+                  _buildKpiCard(
+                    title: 'Low / Out of Stock',
+                    value: '${lowStockItems.length}',
+                    subtitle: outOfStockCount > 0 ? '$outOfStockCount completely out' : 'All thresholds healthy',
+                    icon: lowStockItems.isNotEmpty ? Icons.warning_amber_rounded : Icons.check_circle_rounded,
+                    accentColor: lowStockItems.isNotEmpty ? Colors.red.shade600 : Colors.green.shade600,
+                  ),
+                  const SizedBox(width: 16),
+                  _buildKpiCard(
+                    title: 'Recent Movements',
+                    value: '${_logs.length}',
+                    subtitle: 'Restocks, preps & audits',
+                    icon: Icons.history_rounded,
+                    accentColor: Colors.blue.shade600,
                   ),
                 ],
               ),
-            ),
-            const SizedBox(height: 20),
-          ],
-
-          // 2. REGISTER NEW INGREDIENT OR PREP SUB-RECIPE CARD
-          Container(
-            padding: const EdgeInsets.all(22),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: Colors.grey.shade200),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.03),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(9),
-                          decoration: BoxDecoration(
-                            color: _registerMode == 'prep' ? Colors.deepPurple.shade50 : Colors.blue.shade50,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Icon(
-                            _registerMode == 'prep' ? Icons.soup_kitchen_rounded : Icons.add_business_rounded,
-                            color: _registerMode == 'prep' ? Colors.deepPurple.shade700 : Colors.blue.shade800,
-                            size: 22,
-                          ),
+              const SizedBox(height: 20),
+              if (lowStockItems.isNotEmpty) ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.orange.shade50,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: Colors.orange.shade300, width: 1.4),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: Colors.orange.shade100,
+                          borderRadius: BorderRadius.circular(10),
                         ),
-                        const SizedBox(width: 12),
-                        Column(
+                        child: Icon(Icons.warning_amber_rounded, color: Colors.orange.shade800, size: 24),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              _registerMode == 'prep'
-                                  ? 'Create Prep / Sub-Recipe (Sauce, Dressing, Dough)'
-                                  : 'Register New Raw Ingredient',
-                              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                              'Action Required: ${lowStockItems.length} ${lowStockItems.length == 1 ? 'item needs' : 'items need'} restocking or prep',
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.orange.shade900),
                             ),
-                            Text(
-                              _registerMode == 'prep'
-                                  ? 'Define batch yield, link raw ingredients, and cook batches to replenish stock'
-                                  : 'Define how recipes deduct this item and enter initial stock & supplier cost',
-                              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: lowStockItems.map((item) {
+                                final bool isSub = item['is_sub_recipe'] == true;
+                                return ActionChip(
+                                  avatar: Icon(
+                                    isSub ? Icons.soup_kitchen : Icons.add_circle,
+                                    size: 16,
+                                    color: isSub ? _primaryBlue : Colors.red.shade700,
+                                  ),
+                                  label: Text(
+                                    '${item['name']} (${item['current_stock']} ${item['abbreviation']} left)${isSub ? ' — Cook Batch' : ''}',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      color: isSub ? _primaryBlue : Colors.red.shade800,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                  backgroundColor: Colors.white,
+                                  side: BorderSide(color: isSub ? _softBlueBorder : Colors.red.shade200),
+                                  onPressed: () => isSub ? _showProduceBatchDialog(item) : _showRestockDialog(item),
+                                );
+                              }).toList(),
                             ),
                           ],
-                        ),
-                      ],
-                    ),
-                    SegmentedButton<String>(
-                      segments: const [
-                        ButtonSegment(
-                          value: 'single',
-                          icon: Icon(Icons.straighten, size: 16),
-                          label: Text('Single Entry'),
-                        ),
-                        ButtonSegment(
-                          value: 'bulk',
-                          icon: Icon(Icons.inventory_2_outlined, size: 16),
-                          label: Text('Bulk Box / Case'),
-                        ),
-                        ButtonSegment(
-                          value: 'prep',
-                          icon: Icon(Icons.soup_kitchen_outlined, size: 16),
-                          label: Text('Prep / Sub-Recipe'),
-                        ),
-                      ],
-                      selected: {_registerMode},
-                      onSelectionChanged: (sel) {
-                        setState(() {
-                          _registerMode = sel.first;
-                          if (_registerMode == 'bulk' && baseAbbr.isNotEmpty) {
-                            _bulkContainerUnit = baseAbbr;
-                          }
-                        });
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 18),
-
-                // TOP ROW: Name, Tracking Unit, Low-Stock Alert
-                Row(
-                  children: [
-                    Expanded(
-                      flex: 2,
-                      child: TextField(
-                        controller: _nameCtrl,
-                        decoration: _fieldDecoration(
-                          label: _registerMode == 'prep' ? 'Sub-Recipe Name' : 'Ingredient Name',
-                          hint: _registerMode == 'prep'
-                              ? 'e.g. Spaghetti Sauce or House Dressing'
-                              : 'e.g. Whole Milk or Burger Patty',
-                          icon: Icons.label_outline,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      flex: 2,
-                      child: DropdownButtonFormField<int>(
-                        value: _selectedUnitId,
-                        isExpanded: true,
-                        decoration: _fieldDecoration(
-                          label: 'Recipe Tracking Unit',
-                          icon: Icons.scale_outlined,
-                        ),
-                        items: _units.map<DropdownMenuItem<int>>((u) {
-                          return DropdownMenuItem<int>(
-                            value: u['id'],
-                            child: Text('${u['name']} (${u['abbreviation']})', overflow: TextOverflow.ellipsis),
-                          );
-                        }).toList(),
-                        onChanged: (val) {
-                          setState(() {
-                            _selectedUnitId = val;
-                            _bulkContainerUnit = _getSelectedBaseAbbr();
-                          });
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      flex: 1,
-                      child: TextField(
-                        controller: _alertCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: _fieldDecoration(
-                          label: baseAbbr.isEmpty ? 'Low-Stock Alert' : 'Low Alert ($baseAbbr)',
-                          hint: 'e.g. 500',
-                          icon: Icons.notifications_none_rounded,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-
-                if (_registerMode == 'single') ...[
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _stockCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          decoration: _fieldDecoration(
-                            label: baseAbbr.isEmpty ? 'Initial Stock' : 'Initial Stock ($baseAbbr)',
-                            hint: 'e.g. 5000',
-                            icon: Icons.inventory_outlined,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          controller: _costCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          decoration: _fieldDecoration(
-                            label: baseAbbr.isEmpty ? 'Cost / Unit (\$)' : 'Cost / $baseAbbr (\$)',
-                            hint: 'e.g. 0.015',
-                            icon: Icons.attach_money_rounded,
-                          ),
                         ),
                       ),
                     ],
                   ),
-                ] else if (_registerMode == 'bulk') ...[
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.blueGrey.shade50.withOpacity(0.55),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.blueGrey.shade100),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                ),
+                const SizedBox(height: 20),
+              ],
+              Container(
+                padding: const EdgeInsets.all(22),
+                decoration: _cardDecoration(),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 12,
+                      runSpacing: 12,
                       children: [
                         Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.calculate_outlined, size: 17, color: Colors.blue.shade800),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Bulk Box / Case Breakdown',
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.blue.shade900),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: _boxCountCtrl,
-                                onChanged: (_) => setState(() {}),
-                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                decoration: _fieldDecoration(
-                                  label: 'Boxes Bought',
-                                  hint: '1',
-                                  icon: Icons.all_inbox_outlined,
-                                ),
+                            Container(
+                              padding: const EdgeInsets.all(9),
+                              decoration: BoxDecoration(
+                                color: _softBlueBg,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(
+                                _registerMode == 'prep' ? Icons.soup_kitchen_rounded : Icons.add_business_rounded,
+                                color: _primaryBlue,
+                                size: 22,
                               ),
                             ),
-                            const Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 6),
-                              child: Text('@', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.grey)),
-                            ),
-                            Expanded(
-                              child: TextField(
-                                controller: _boxCostCtrl,
-                                onChanged: (_) => setState(() {}),
-                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                decoration: _fieldDecoration(
-                                  label: 'Cost per Box (\$)',
-                                  hint: '20.00',
-                                  icon: Icons.attach_money,
-                                ),
-                              ),
-                            ),
-                            const Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 6),
-                              child: Text('×', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.grey)),
-                            ),
-                            Expanded(
-                              child: TextField(
-                                controller: _containersPerBoxCtrl,
-                                onChanged: (_) => setState(() {}),
-                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                decoration: _fieldDecoration(
-                                  label: 'Containers / Box',
-                                  hint: '4',
-                                  icon: Icons.grid_view_rounded,
-                                ),
-                              ),
-                            ),
-                            const Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 6),
-                              child: Text('×', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.grey)),
-                            ),
-                            Expanded(
-                              child: TextField(
-                                controller: _amountPerContainerCtrl,
-                                onChanged: (_) => setState(() {}),
-                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                decoration: _fieldDecoration(
-                                  label: 'Each Contains',
-                                  hint: '1 or 3.785',
-                                  icon: Icons.straighten,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: DropdownButtonFormField<String>(
-                                value: compatibleUnits.isEmpty ? null : activeContainerUnit,
-                                isExpanded: true,
-                                decoration: _fieldDecoration(label: 'Container Unit'),
-                                items: compatibleUnits
-                                    .map((u) => DropdownMenuItem(value: u, child: Text(u)))
-                                    .toList(),
-                                onChanged: (val) => setState(() => _bulkContainerUnit = val),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        if (baseAbbr.isEmpty)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                            decoration: BoxDecoration(
-                              color: Colors.amber.shade50,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: Colors.amber.shade200),
-                            ),
-                            child: Row(
+                            const SizedBox(width: 12),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Icon(Icons.info_outline, size: 17, color: Colors.amber.shade900),
-                                const SizedBox(width: 8),
                                 Text(
-                                  'Select a Recipe Tracking Unit above (e.g. ml, g, pcs) to calculate exact stock & unit cost.',
-                                  style: TextStyle(fontSize: 12, color: Colors.amber.shade900, fontWeight: FontWeight.w500),
+                                  _registerMode == 'prep'
+                                      ? 'Create Prep / Sub-Recipe (Sauce, Dressing, Dough)'
+                                      : 'Register New Raw Ingredient',
+                                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                                ),
+                                Text(
+                                  _registerMode == 'prep'
+                                      ? 'Define batch yield, link raw ingredients, and cook batches to replenish stock'
+                                      : 'Define how recipes deduct this item and enter initial stock & supplier cost',
+                                  style: TextStyle(fontSize: 12, color: Colors.blueGrey.shade600),
                                 ),
                               ],
                             ),
-                          )
-                        else if (bulkPreview != null)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [Colors.blue.shade50, Colors.green.shade50],
-                              ),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: Colors.blue.shade200),
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  'Total Containers: ${bulkPreview['totalContainers']!.toStringAsFixed(0)}   •   Cost / Container: \$${bulkPreview['costPerContainer']!.toStringAsFixed(2)}',
-                                  style: TextStyle(color: Colors.blue.shade900, fontSize: 13, fontWeight: FontWeight.w500),
-                                ),
-                                Text(
-                                  'Initial Stock: ${bulkPreview['totalBaseStock']!.toStringAsFixed(2)} $baseAbbr   •   Unit Cost: \$${bulkPreview['unitCost']!.toStringAsFixed(4)} / $baseAbbr',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.green.shade800,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                              ],
-                            ),
+                          ],
+                        ),
+                        SegmentedButton<String>(
+                          style: SegmentedButton.styleFrom(
+                            selectedBackgroundColor: _primaryBlue,
+                            selectedForegroundColor: Colors.white,
+                            side: BorderSide(color: _softBlueBorder),
                           ),
+                          segments: const [
+                            ButtonSegment(
+                              value: 'single',
+                              icon: Icon(Icons.straighten, size: 16),
+                              label: Text('Single Entry'),
+                            ),
+                            ButtonSegment(
+                              value: 'bulk',
+                              icon: Icon(Icons.inventory_2_outlined, size: 16),
+                              label: Text('Bulk Box / Case'),
+                            ),
+                            ButtonSegment(
+                              value: 'prep',
+                              icon: Icon(Icons.soup_kitchen_outlined, size: 16),
+                              label: Text('Prep / Sub-Recipe'),
+                            ),
+                          ],
+                          selected: {_registerMode},
+                          onSelectionChanged: (sel) {
+                            setState(() {
+                              _registerMode = sel.first;
+                              if (_registerMode == 'bulk' && baseAbbr.isNotEmpty) {
+                                _bulkContainerUnit = baseAbbr;
+                              }
+                            });
+                          },
+                        ),
                       ],
                     ),
-                  ),
-                ] else ...[
-                  // PREP / SUB-RECIPE YIELD INPUT
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.deepPurple.shade50.withOpacity(0.55),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.deepPurple.shade100),
-                    ),
-                    child: Row(
+                    const SizedBox(height: 18),
+                    Row(
                       children: [
                         Expanded(
                           flex: 2,
                           child: TextField(
-                            controller: _yieldQtyCtrl,
+                            controller: _nameCtrl,
+                            decoration: _fieldDecoration(
+                              label: _registerMode == 'prep' ? 'Sub-Recipe Name' : 'Ingredient Name',
+                              hint: _registerMode == 'prep'
+                                  ? 'e.g. Spaghetti Sauce or House Dressing'
+                                  : 'e.g. Whole Milk or Burger Patty',
+                              icon: Icons.label_outline,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          flex: 2,
+                          child: DropdownButtonFormField<int>(
+                            value: _selectedUnitId,
+                            isExpanded: true,
+                            decoration: _fieldDecoration(
+                              label: 'Recipe Tracking Unit',
+                              icon: Icons.scale_outlined,
+                            ),
+                            items: _units.map<DropdownMenuItem<int>>((u) {
+                              return DropdownMenuItem<int>(
+                                value: u['id'],
+                                child: Text('${u['name']} (${u['abbreviation']})', overflow: TextOverflow.ellipsis),
+                              );
+                            }).toList(),
+                            onChanged: (val) {
+                              setState(() {
+                                _selectedUnitId = val;
+                                _bulkContainerUnit = _getSelectedBaseAbbr();
+                              });
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          flex: 1,
+                          child: TextField(
+                            controller: _alertCtrl,
                             keyboardType: const TextInputType.numberWithOptions(decimal: true),
                             decoration: _fieldDecoration(
-                              label: baseAbbr.isEmpty
-                                  ? '1 Batch Produces (Yield)'
-                                  : '1 Batch Produces ($baseAbbr)',
-                              hint: 'e.g. 2500',
-                              icon: Icons.blender_outlined,
+                              label: baseAbbr.isEmpty ? 'Low-Stock Alert' : 'Low Alert ($baseAbbr)',
+                              hint: 'e.g. 500',
+                              icon: Icons.notifications_none_rounded,
                             ),
                           ),
                         ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          flex: 3,
-                          child: Row(
-                            children: [
-                              Icon(Icons.auto_awesome, color: Colors.deepPurple.shade700, size: 20),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  'After clicking "Create & Open Formula", you will select the raw ingredients used in 1 batch and cook your first batch.',
-                                  style: TextStyle(fontSize: 12.5, color: Colors.deepPurple.shade900),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
                       ],
                     ),
-                  ),
-                ],
-
-                const SizedBox(height: 18),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _registerMode == 'prep' ? Colors.deepPurple.shade700 : Colors.blue.shade800,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
-                    onPressed: _addInventoryItem,
-                    icon: Icon(_registerMode == 'prep' ? Icons.soup_kitchen : Icons.add_circle_outline, size: 19),
-                    label: Text(
-                      _registerMode == 'prep' ? 'Create & Open Formula' : 'Add to Inventory',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-
-          // 3. CURRENT STOCK LEVELS (FULL-WIDTH CARD WITH SEARCH, FILTER & PREP ACTIONS)
-          Container(
-            padding: const EdgeInsets.all(22),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: Colors.grey.shade200),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.03),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text('Current Stock Levels', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                        const SizedBox(width: 10),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: Colors.blue.shade50,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            '${filteredInventory.length} items',
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.blue.shade800),
-                          ),
-                        ),
-                      ],
-                    ),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        SizedBox(
-                          width: 220,
-                          height: 40,
-                          child: TextField(
-                            controller: _searchCtrl,
-                            onChanged: (val) => setState(() => _searchQuery = val),
-                            decoration: InputDecoration(
-                              hintText: 'Search ingredient...',
-                              prefixIcon: const Icon(Icons.search, size: 18),
-                              suffixIcon: _searchQuery.isNotEmpty
-                                  ? IconButton(
-                                icon: const Icon(Icons.clear, size: 16),
-                                onPressed: () {
-                                  _searchCtrl.clear();
-                                  setState(() => _searchQuery = '');
-                                },
-                              )
-                                  : null,
-                              filled: true,
-                              fillColor: Colors.grey.shade50,
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                                borderSide: BorderSide(color: Colors.grey.shade300),
-                              ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                                borderSide: BorderSide(color: Colors.grey.shade300),
+                    const SizedBox(height: 14),
+                    if (_registerMode == 'single') ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _stockCtrl,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              decoration: _fieldDecoration(
+                                label: baseAbbr.isEmpty ? 'Initial Stock' : 'Initial Stock ($baseAbbr)',
+                                hint: 'e.g. 5000',
+                                icon: Icons.inventory_outlined,
                               ),
                             ),
                           ),
-                        ),
-                        SegmentedButton<String>(
-                          segments: const [
-                            ButtonSegment(value: 'ALL', label: Text('All')),
-                            ButtonSegment(value: 'LOW', label: Text('Low / Out')),
-                            ButtonSegment(value: 'PREP', label: Text('Prep Recipes')),
-                          ],
-                          selected: {_stockFilter},
-                          onSelectionChanged: (sel) => setState(() => _stockFilter = sel.first),
-                        ),
-                        ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.teal.shade700,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextField(
+                              controller: _costCtrl,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              decoration: _fieldDecoration(
+                                label: baseAbbr.isEmpty ? 'Cost / Unit (\$)' : 'Cost / $baseAbbr (\$)',
+                                hint: 'e.g. 0.015',
+                                icon: Icons.attach_money_rounded,
+                              ),
+                            ),
                           ),
-                          onPressed: () => _exportCsv('/inventory/export'),
-                          icon: const Icon(Icons.download_rounded, size: 18),
-                          label: const Text('Export Stock CSV'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                if (filteredInventory.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 32),
-                    child: Center(
-                      child: Text(
-                        _inventory.isEmpty
-                            ? 'No inventory items registered yet. Add your first ingredient or sub-recipe above.'
-                            : 'No items match your current search or filter.',
-                        style: TextStyle(color: Colors.grey.shade600),
+                        ],
                       ),
-                    ),
-                  )
-                else
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      return SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(minWidth: constraints.maxWidth),
-                          child: DataTable(
-                            headingRowColor: WidgetStateProperty.all(Colors.grey.shade50),
-                            columnSpacing: 24,
-                            dataRowMinHeight: 58,
-                            dataRowMaxHeight: 68,
-                            columns: const [
-                              DataColumn(label: Text('Status', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Ingredient / Sub-Recipe', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Current Stock', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Cost / Unit', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Stock Value', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Min. Alert', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Actions', style: TextStyle(fontWeight: FontWeight.bold))),
-                            ],
-                            rows: filteredInventory.map((item) {
-                              final double stock = double.tryParse(item['current_stock'].toString()) ?? 0.0;
-                              final double alert = double.tryParse(item['min_stock_alert'].toString()) ?? 0.0;
-                              final double unitCost = double.tryParse((item['unit_cost'] ?? 0.0).toString()) ?? 0.0;
-                              final double stockValue = stock * unitCost;
-                              final bool isSub = item['is_sub_recipe'] == true;
-                              final double yieldQty = double.tryParse((item['yield_quantity'] ?? 1.0).toString()) ?? 1.0;
-                              final bool isOut = stock <= 0;
-                              final bool isLow = !isOut && alert > 0 && stock <= alert;
-
-                              Color badgeBg = Colors.green.shade50;
-                              Color badgeText = Colors.green.shade800;
-                              Color barColor = Colors.green.shade600;
-                              String statusLabel = 'IN STOCK';
-
-                              if (isOut) {
-                                badgeBg = Colors.red.shade100;
-                                badgeText = Colors.red.shade900;
-                                barColor = Colors.red.shade700;
-                                statusLabel = isSub ? 'NEEDS PREP' : 'OUT OF STOCK';
-                              } else if (isLow) {
-                                badgeBg = Colors.orange.shade100;
-                                badgeText = Colors.orange.shade900;
-                                barColor = Colors.orange.shade700;
-                                statusLabel = 'LOW STOCK';
-                              }
-
-                              final double progressRatio = isOut
-                                  ? 0.0
-                                  : (alert > 0 ? (stock / (alert * 2)).clamp(0.08, 1.0) : 1.0);
-
-                              return DataRow(
-                                color: (isOut || isLow) ? WidgetStateProperty.all(Colors.red.shade50.withOpacity(0.4)) : null,
-                                cells: [
-                                  DataCell(
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                      decoration: BoxDecoration(color: badgeBg, borderRadius: BorderRadius.circular(12)),
-                                      child: Text(
-                                        statusLabel,
-                                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: badgeText),
+                    ] else if (_registerMode == 'bulk') ...[
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: _softBlueBg.withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: _softBlueBorder),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(Icons.calculate_outlined, size: 17, color: _primaryBlue),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Bulk Box / Case Breakdown',
+                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: _primaryBlue),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: _boxCountCtrl,
+                                    onChanged: (_) => setState(() {}),
+                                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                    decoration: _fieldDecoration(
+                                      label: 'Boxes Bought',
+                                      hint: '1',
+                                      icon: Icons.all_inbox_outlined,
+                                    ),
+                                  ),
+                                ),
+                                const Padding(
+                                  padding: EdgeInsets.symmetric(horizontal: 6),
+                                  child: Text('@', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.grey)),
+                                ),
+                                Expanded(
+                                  child: TextField(
+                                    controller: _boxCostCtrl,
+                                    onChanged: (_) => setState(() {}),
+                                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                    decoration: _fieldDecoration(
+                                      label: 'Cost per Box (\$)',
+                                      hint: '20.00',
+                                      icon: Icons.attach_money,
+                                    ),
+                                  ),
+                                ),
+                                const Padding(
+                                  padding: EdgeInsets.symmetric(horizontal: 6),
+                                  child: Text('×', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.grey)),
+                                ),
+                                Expanded(
+                                  child: TextField(
+                                    controller: _containersPerBoxCtrl,
+                                    onChanged: (_) => setState(() {}),
+                                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                    decoration: _fieldDecoration(
+                                      label: 'Containers / Box',
+                                      hint: '4',
+                                      icon: Icons.grid_view_rounded,
+                                    ),
+                                  ),
+                                ),
+                                const Padding(
+                                  padding: EdgeInsets.symmetric(horizontal: 6),
+                                  child: Text('×', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.grey)),
+                                ),
+                                Expanded(
+                                  child: TextField(
+                                    controller: _amountPerContainerCtrl,
+                                    onChanged: (_) => setState(() {}),
+                                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                    decoration: _fieldDecoration(
+                                      label: 'Each Contains',
+                                      hint: '1 or 3.785',
+                                      icon: Icons.straighten,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: DropdownButtonFormField<String>(
+                                    value: compatibleUnits.isEmpty ? null : activeContainerUnit,
+                                    isExpanded: true,
+                                    decoration: _fieldDecoration(label: 'Container Unit'),
+                                    items: compatibleUnits
+                                        .map((u) => DropdownMenuItem(value: u, child: Text(u)))
+                                        .toList(),
+                                    onChanged: (val) => setState(() => _bulkContainerUnit = val),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            if (baseAbbr.isEmpty)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                                decoration: BoxDecoration(
+                                  color: Colors.amber.shade50,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: Colors.amber.shade200),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.info_outline, size: 17, color: Colors.amber.shade900),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      'Select a Recipe Tracking Unit above (e.g. ml, g, pcs) to calculate exact stock & unit cost.',
+                                      style: TextStyle(fontSize: 12, color: Colors.amber.shade900, fontWeight: FontWeight.w500),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            else if (bulkPreview != null)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                decoration: BoxDecoration(
+                                  color: _softBlueBg,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: _softBlueBorder),
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      'Total Containers: ${bulkPreview['totalContainers']!.toStringAsFixed(0)}   •   Cost / Container: \$${bulkPreview['costPerContainer']!.toStringAsFixed(2)}',
+                                      style: TextStyle(color: _primaryBlue, fontSize: 13, fontWeight: FontWeight.w500),
+                                    ),
+                                    Text(
+                                      'Initial Stock: ${bulkPreview['totalBaseStock']!.toStringAsFixed(2)} $baseAbbr   •   Unit Cost: \$${bulkPreview['unitCost']!.toStringAsFixed(4)} / $baseAbbr',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.green.shade700,
+                                        fontSize: 13,
                                       ),
                                     ),
-                                  ),
-                                  DataCell(
-                                    Column(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Text(
-                                              item['name'],
-                                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                                            ),
-                                            if (isSub) ...[
-                                              const SizedBox(width: 8),
-                                              Container(
-                                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                                decoration: BoxDecoration(
-                                                  color: Colors.deepPurple.shade100,
-                                                  borderRadius: BorderRadius.circular(6),
-                                                ),
-                                                child: Text(
-                                                  'PREP RECIPE',
-                                                  style: TextStyle(
-                                                    fontSize: 10,
-                                                    fontWeight: FontWeight.bold,
-                                                    color: Colors.deepPurple.shade900,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ],
-                                        ),
-                                        if (isSub)
-                                          Text(
-                                            'Batch Yield: $yieldQty ${item['abbreviation']}  •  Can cook: ${item['max_batches'] ?? 0} batches',
-                                            style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                  DataCell(
-                                    Column(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          '$stock ${item['abbreviation']}',
-                                          style: TextStyle(
-                                            color: barColor,
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 14,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        SizedBox(
-                                          width: 90,
-                                          height: 5,
-                                          child: ClipRRect(
-                                            borderRadius: BorderRadius.circular(4),
-                                            child: LinearProgressIndicator(
-                                              value: progressRatio,
-                                              backgroundColor: Colors.grey.shade200,
-                                              valueColor: AlwaysStoppedAnimation<Color>(barColor),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  DataCell(Text('\$${unitCost.toStringAsFixed(4)} / ${item['abbreviation']}')),
-                                  DataCell(
-                                    Text(
-                                      '\$${stockValue.toStringAsFixed(2)}',
-                                      style: const TextStyle(fontWeight: FontWeight.bold),
-                                    ),
-                                  ),
-                                  DataCell(Text(alert > 0 ? '$alert ${item['abbreviation']}' : '—')),
-                                  DataCell(
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        if (isSub) ...[
-                                          ElevatedButton.icon(
-                                            style: ElevatedButton.styleFrom(
-                                              backgroundColor: Colors.deepPurple.shade700,
-                                              foregroundColor: Colors.white,
-                                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                            ),
-                                            onPressed: () => _showProduceBatchDialog(item),
-                                            icon: const Icon(Icons.soup_kitchen, size: 16),
-                                            label: const Text('Cook Batch'),
-                                          ),
-                                          const SizedBox(width: 6),
-                                          OutlinedButton.icon(
-                                            style: OutlinedButton.styleFrom(
-                                              foregroundColor: Colors.deepPurple.shade800,
-                                              side: BorderSide(color: Colors.deepPurple.shade300),
-                                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                            ),
-                                            onPressed: () => _showSubRecipeFormulaDialog(item),
-                                            icon: const Icon(Icons.list_alt, size: 16),
-                                            label: const Text('Formula'),
-                                          ),
-                                        ] else ...[
-                                          ElevatedButton.icon(
-                                            style: ElevatedButton.styleFrom(
-                                              backgroundColor: (isOut || isLow) ? Colors.red.shade700 : Colors.green.shade700,
-                                              foregroundColor: Colors.white,
-                                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                            ),
-                                            onPressed: () => _showRestockDialog(item),
-                                            icon: const Icon(Icons.add_box_outlined, size: 16),
-                                            label: const Text('Restock / Adjust'),
-                                          ),
-                                        ],
-                                        const SizedBox(width: 4),
-                                        IconButton(
-                                          tooltip: 'Delete Item',
-                                          icon: Icon(Icons.delete_outline, color: Colors.red.shade600),
-                                          onPressed: () => _confirmAndDeleteItem(item),
-                                        ),
-                                      ],
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ] else ...[
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: _softBlueBg.withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: _softBlueBorder),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              flex: 2,
+                              child: TextField(
+                                controller: _yieldQtyCtrl,
+                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                decoration: _fieldDecoration(
+                                  label: baseAbbr.isEmpty
+                                      ? '1 Batch Produces (Yield)'
+                                      : '1 Batch Produces ($baseAbbr)',
+                                  hint: 'e.g. 2500',
+                                  icon: Icons.blender_outlined,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 16),
+                            Expanded(
+                              flex: 3,
+                              child: Row(
+                                children: [
+                                  Icon(Icons.auto_awesome, color: _primaryBlue, size: 20),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      'After clicking "Create & Open Formula", you will select the raw ingredients used in 1 batch and cook your first batch.',
+                                      style: TextStyle(fontSize: 12.5, color: _primaryBlue),
                                     ),
                                   ),
                                 ],
-                              );
-                            }).toList(),
-                          ),
+                              ),
+                            ),
+                          ],
                         ),
-                      );
-                    },
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-
-          // 4. RESTOCK & ADJUSTMENT HISTORY (FULL-WIDTH CARD)
-          Container(
-            padding: const EdgeInsets.all(22),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: Colors.grey.shade200),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.03),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        const Text(
-                          'Restock, Prep & Adjustment History',
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(width: 10),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: Colors.indigo.shade50,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            'Last ${_logs.length}',
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.indigo.shade700),
-                          ),
-                        ),
-                      ],
-                    ),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.teal.shade700,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                       ),
-                      onPressed: () => _exportCsv('/inventory/logs/export'),
-                      icon: const Icon(Icons.download_rounded, size: 18),
-                      label: const Text('Export History CSV'),
+                    ],
+                    const SizedBox(height: 18),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: ElevatedButton.icon(
+                        style: _primaryButtonStyle(),
+                        onPressed: _addInventoryItem,
+                        icon: Icon(_registerMode == 'prep' ? Icons.soup_kitchen : Icons.add_circle_outline, size: 19),
+                        label: Text(
+                          _registerMode == 'prep' ? 'Create & Open Formula' : 'Add to Inventory',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 16),
-                if (_logs.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 28),
-                    child: Center(
-                      child: Text(
-                        'No inventory movements recorded yet.',
-                        style: TextStyle(color: Colors.grey.shade600),
-                      ),
+              ),
+              const SizedBox(height: 24),
+              Container(
+                padding: const EdgeInsets.all(22),
+                decoration: _cardDecoration(),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text('Current Stock Levels', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                            const SizedBox(width: 10),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: _softBlueBg,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                '${filteredInventory.length} items',
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: _primaryBlue),
+                              ),
+                            ),
+                          ],
+                        ),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            SizedBox(
+                              width: 220,
+                              height: 40,
+                              child: TextField(
+                                controller: _searchCtrl,
+                                onChanged: (val) => setState(() => _searchQuery = val),
+                                decoration: InputDecoration(
+                                  hintText: 'Search ingredient...',
+                                  prefixIcon: Icon(Icons.search, size: 18, color: _primaryBlue),
+                                  suffixIcon: _searchQuery.isNotEmpty
+                                      ? IconButton(
+                                    icon: const Icon(Icons.clear, size: 16),
+                                    onPressed: () {
+                                      _searchCtrl.clear();
+                                      setState(() => _searchQuery = '');
+                                    },
+                                  )
+                                      : null,
+                                  filled: true,
+                                  fillColor: _surfaceTint,
+                                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                    borderSide: BorderSide(color: _slateBorder),
+                                  ),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                    borderSide: BorderSide(color: _slateBorder),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            SegmentedButton<String>(
+                              style: SegmentedButton.styleFrom(
+                                selectedBackgroundColor: _primaryBlue,
+                                selectedForegroundColor: Colors.white,
+                                side: BorderSide(color: _softBlueBorder),
+                              ),
+                              segments: const [
+                                ButtonSegment(value: 'ALL', label: Text('All')),
+                                ButtonSegment(value: 'LOW', label: Text('Low / Out')),
+                                ButtonSegment(value: 'PREP', label: Text('Prep Recipes')),
+                              ],
+                              selected: {_stockFilter},
+                              onSelectionChanged: (sel) => setState(() => _stockFilter = sel.first),
+                            ),
+                            ElevatedButton.icon(
+                              style: _primaryButtonStyle(),
+                              onPressed: () => _exportCsv('/inventory/export'),
+                              icon: const Icon(Icons.download_rounded, size: 18),
+                              label: const Text('Export Stock CSV'),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
-                  )
-                else
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      return SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(minWidth: constraints.maxWidth),
-                          child: DataTable(
-                            headingRowColor: WidgetStateProperty.all(Colors.grey.shade50),
-                            columnSpacing: 28,
-                            columns: const [
-                              DataColumn(label: Text('Date & Time', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Ingredient / Prep', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Type', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Change', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Stock Before -> After', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Notes', style: TextStyle(fontWeight: FontWeight.bold))),
-                            ],
-                            rows: _logs.map((log) {
-                              final double change = double.tryParse(log['change_amount'].toString()) ?? 0.0;
-                              final bool isPositive = change >= 0;
-                              final String abbr = log['abbreviation'] ?? '';
-                              final String type = log['action_type'] ?? 'RESTOCK';
-
-                              Color typeBg = Colors.blue.shade50;
-                              Color typeFg = Colors.blue.shade800;
-                              if (type == 'RESTOCK') {
-                                typeBg = Colors.green.shade50;
-                                typeFg = Colors.green.shade800;
-                              } else if (type == 'PREP_PRODUCED') {
-                                typeBg = Colors.deepPurple.shade50;
-                                typeFg = Colors.deepPurple.shade800;
-                              } else if (type == 'PREP_USED') {
-                                typeBg = Colors.orange.shade50;
-                                typeFg = Colors.orange.shade900;
-                              }
-
-                              return DataRow(cells: [
-                                DataCell(Text(_formatTimestamp(log['created_at']?.toString()))),
-                                DataCell(Text(log['item_name'] ?? '', style: const TextStyle(fontWeight: FontWeight.w600))),
-                                DataCell(
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                                    decoration: BoxDecoration(
-                                      color: typeBg,
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Text(
-                                      type,
-                                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: typeFg),
-                                    ),
-                                  ),
-                                ),
-                                DataCell(
-                                  Text(
-                                    '${isPositive ? '+' : ''}$change $abbr',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: isPositive ? Colors.green.shade700 : Colors.red.shade700,
-                                    ),
-                                  ),
-                                ),
-                                DataCell(Text('${log['previous_stock']} $abbr  →  ${log['new_stock']} $abbr')),
-                                DataCell(Text((log['notes'] ?? '').toString().isEmpty ? '—' : log['notes'])),
-                              ]);
-                            }).toList(),
+                    const SizedBox(height: 16),
+                    if (filteredInventory.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 32),
+                        child: Center(
+                          child: Text(
+                            _inventory.isEmpty
+                                ? 'No inventory items registered yet. Add your first ingredient or sub-recipe above.'
+                                : 'No items match your current search or filter.',
+                            style: TextStyle(color: Colors.blueGrey.shade600),
                           ),
                         ),
-                      );
-                    },
-                  ),
-              ],
-            ),
-          ),
-        ],
+                      )
+                    else
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          return SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(minWidth: constraints.maxWidth),
+                              child: DataTable(
+                                headingRowColor: WidgetStateProperty.all(_softBlueBg),
+                                columnSpacing: 24,
+                                dataRowMinHeight: 58,
+                                dataRowMaxHeight: 68,
+                                columns: const [
+                                  DataColumn(label: Text('Status', style: TextStyle(fontWeight: FontWeight.bold))),
+                                  DataColumn(label: Text('Ingredient / Sub-Recipe', style: TextStyle(fontWeight: FontWeight.bold))),
+                                  DataColumn(label: Text('Current Stock', style: TextStyle(fontWeight: FontWeight.bold))),
+                                  DataColumn(label: Text('Cost / Unit', style: TextStyle(fontWeight: FontWeight.bold))),
+                                  DataColumn(label: Text('Stock Value', style: TextStyle(fontWeight: FontWeight.bold))),
+                                  DataColumn(label: Text('Min. Alert', style: TextStyle(fontWeight: FontWeight.bold))),
+                                  DataColumn(label: Text('Actions', style: TextStyle(fontWeight: FontWeight.bold))),
+                                ],
+                                rows: filteredInventory.map((item) {
+                                  final double stock = double.tryParse(item['current_stock'].toString()) ?? 0.0;
+                                  final double alert = double.tryParse(item['min_stock_alert'].toString()) ?? 0.0;
+                                  final double unitCost = double.tryParse((item['unit_cost'] ?? 0.0).toString()) ?? 0.0;
+                                  final double stockValue = stock * unitCost;
+                                  final bool isSub = item['is_sub_recipe'] == true;
+                                  final double yieldQty = double.tryParse((item['yield_quantity'] ?? 1.0).toString()) ?? 1.0;
+                                  final bool isOut = stock <= 0;
+                                  final bool isLow = !isOut && alert > 0 && stock <= alert;
+
+                                  Color badgeBg = Colors.green.shade50;
+                                  Color badgeText = Colors.green.shade800;
+                                  Color barColor = Colors.green.shade600;
+                                  String statusLabel = 'IN STOCK';
+
+                                  if (isOut) {
+                                    badgeBg = Colors.red.shade100;
+                                    badgeText = Colors.red.shade900;
+                                    barColor = Colors.red.shade600;
+                                    statusLabel = isSub ? 'NEEDS PREP' : 'OUT OF STOCK';
+                                  } else if (isLow) {
+                                    badgeBg = Colors.orange.shade100;
+                                    badgeText = Colors.orange.shade900;
+                                    barColor = Colors.orange.shade600;
+                                    statusLabel = 'LOW STOCK';
+                                  }
+
+                                  final double progressRatio = isOut
+                                      ? 0.0
+                                      : (alert > 0 ? (stock / (alert * 2)).clamp(0.08, 1.0) : 1.0);
+
+                                  return DataRow(
+                                    color: (isOut || isLow)
+                                        ? WidgetStateProperty.all(Colors.orange.shade50.withValues(alpha: 0.45))
+                                        : null,
+                                    cells: [
+                                      DataCell(
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                          decoration: BoxDecoration(color: badgeBg, borderRadius: BorderRadius.circular(12)),
+                                          child: Text(
+                                            statusLabel,
+                                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: badgeText),
+                                          ),
+                                        ),
+                                      ),
+                                      DataCell(
+                                        Column(
+                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Text(
+                                                  item['name'],
+                                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                                ),
+                                                if (isSub) ...[
+                                                  const SizedBox(width: 8),
+                                                  Container(
+                                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                                    decoration: BoxDecoration(
+                                                      color: _softBlueBg,
+                                                      borderRadius: BorderRadius.circular(6),
+                                                      border: Border.all(color: _softBlueBorder),
+                                                    ),
+                                                    child: Text(
+                                                      'PREP RECIPE',
+                                                      style: TextStyle(
+                                                        fontSize: 10,
+                                                        fontWeight: FontWeight.bold,
+                                                        color: _primaryBlue,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                            if (isSub)
+                                              Text(
+                                                'Batch Yield: $yieldQty ${item['abbreviation']}  •  Can cook: ${item['max_batches'] ?? 0} batches',
+                                                style: TextStyle(fontSize: 11, color: Colors.blueGrey.shade500),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                      DataCell(
+                                        Column(
+                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              '$stock ${item['abbreviation']}',
+                                              style: TextStyle(
+                                                color: barColor,
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 14,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            SizedBox(
+                                              width: 90,
+                                              height: 5,
+                                              child: ClipRRect(
+                                                borderRadius: BorderRadius.circular(4),
+                                                child: LinearProgressIndicator(
+                                                  value: progressRatio,
+                                                  backgroundColor: _slateBorder,
+                                                  valueColor: AlwaysStoppedAnimation<Color>(barColor),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      DataCell(Text('\$${unitCost.toStringAsFixed(4)} / ${item['abbreviation']}')),
+                                      DataCell(
+                                        Text(
+                                          '\$${stockValue.toStringAsFixed(2)}',
+                                          style: const TextStyle(fontWeight: FontWeight.bold),
+                                        ),
+                                      ),
+                                      DataCell(Text(alert > 0 ? '$alert ${item['abbreviation']}' : '—')),
+                                      DataCell(
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            if (isSub) ...[
+                                              ElevatedButton.icon(
+                                                style: _primaryButtonStyle(backgroundColor: _primaryBlue),
+                                                onPressed: () => _showProduceBatchDialog(item),
+                                                icon: const Icon(Icons.soup_kitchen, size: 16),
+                                                label: const Text('Cook Batch'),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              OutlinedButton.icon(
+                                                style: OutlinedButton.styleFrom(
+                                                  foregroundColor: _primaryBlue,
+                                                  side: BorderSide(color: _softBlueBorder),
+                                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                                ),
+                                                onPressed: () => _showSubRecipeFormulaDialog(item),
+                                                icon: const Icon(Icons.list_alt, size: 16),
+                                                label: const Text('Formula'),
+                                              ),
+                                            ] else ...[
+                                              ElevatedButton.icon(
+                                                style: _primaryButtonStyle(
+                                                  backgroundColor: (isOut || isLow) ? Colors.red.shade600 : Colors.green.shade600,
+                                                ),
+                                                onPressed: () => _showRestockDialog(item),
+                                                icon: const Icon(Icons.add_box_outlined, size: 16),
+                                                label: const Text('Restock / Adjust'),
+                                              ),
+                                            ],
+                                            const SizedBox(width: 4),
+                                            IconButton(
+                                              tooltip: 'Delete Item',
+                                              icon: Icon(Icons.delete_outline, color: Colors.red.shade600),
+                                              onPressed: () => _confirmAndDeleteItem(item),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  );
+                                }).toList(),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 24),
+              Container(
+                padding: const EdgeInsets.all(22),
+                decoration: _cardDecoration(),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          children: [
+                            const Text(
+                              'Restock, Prep & Adjustment History',
+                              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(width: 10),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: _softBlueBg,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                'Last ${_logs.length}',
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: _primaryBlue),
+                              ),
+                            ),
+                          ],
+                        ),
+                        ElevatedButton.icon(
+                          style: _primaryButtonStyle(),
+                          onPressed: () => _exportCsv('/inventory/logs/export'),
+                          icon: const Icon(Icons.download_rounded, size: 18),
+                          label: const Text('Export History CSV'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    if (_logs.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 28),
+                        child: Center(
+                          child: Text(
+                            'No inventory movements recorded yet.',
+                            style: TextStyle(color: Colors.blueGrey.shade600),
+                          ),
+                        ),
+                      )
+                    else
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          return SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(minWidth: constraints.maxWidth),
+                              child: DataTable(
+                                headingRowColor: WidgetStateProperty.all(_softBlueBg),
+                                columnSpacing: 28,
+                                columns: const [
+                                  DataColumn(label: Text('Date & Time', style: TextStyle(fontWeight: FontWeight.bold))),
+                                  DataColumn(label: Text('Ingredient / Prep', style: TextStyle(fontWeight: FontWeight.bold))),
+                                  DataColumn(label: Text('Type', style: TextStyle(fontWeight: FontWeight.bold))),
+                                  DataColumn(label: Text('Change', style: TextStyle(fontWeight: FontWeight.bold))),
+                                  DataColumn(label: Text('Stock Before -> After', style: TextStyle(fontWeight: FontWeight.bold))),
+                                  DataColumn(label: Text('Notes', style: TextStyle(fontWeight: FontWeight.bold))),
+                                ],
+                                rows: _logs.map((log) {
+                                  final double change = double.tryParse(log['change_amount'].toString()) ?? 0.0;
+                                  final bool isPositive = change >= 0;
+                                  final String abbr = log['abbreviation'] ?? '';
+                                  final String type = log['action_type'] ?? 'RESTOCK';
+
+                                  Color typeBg = _softBlueBg;
+                                  Color typeFg = _primaryBlue;
+                                  if (type == 'RESTOCK') {
+                                    typeBg = Colors.green.shade50;
+                                    typeFg = Colors.green.shade800;
+                                  } else if (type == 'PREP_PRODUCED') {
+                                    typeBg = _softBlueBg;
+                                    typeFg = _primaryBlue;
+                                  } else if (type == 'PREP_USED') {
+                                    typeBg = Colors.orange.shade50;
+                                    typeFg = Colors.orange.shade900;
+                                  }
+
+                                  return DataRow(cells: [
+                                    DataCell(Text(_formatTimestamp(log['created_at']?.toString()))),
+                                    DataCell(Text(log['item_name'] ?? '', style: const TextStyle(fontWeight: FontWeight.w600))),
+                                    DataCell(
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: typeBg,
+                                          borderRadius: BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          type,
+                                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: typeFg),
+                                        ),
+                                      ),
+                                    ),
+                                    DataCell(
+                                      Text(
+                                        '${isPositive ? '+' : ''}$change $abbr',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          color: isPositive ? Colors.green.shade700 : Colors.red.shade600,
+                                        ),
+                                      ),
+                                    ),
+                                    DataCell(Text('${log['previous_stock']} $abbr  →  ${log['new_stock']} $abbr')),
+                                    DataCell(Text((log['notes'] ?? '').toString().isEmpty ? '—' : log['notes'])),
+                                  ]);
+                                }).toList(),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
 }
 
-// ============================================================================
-// DIALOG 1: SUB-RECIPE FORMULA BUILDER (DEFINE RAW INGREDIENTS & YIELD)
-// ============================================================================
 class _SubRecipeFormulaDialog extends StatefulWidget {
   final Map<String, dynamic> subRecipe;
   final List<dynamic> rawInventory;
@@ -1983,8 +3061,8 @@ class _SubRecipeFormulaDialogState extends State<_SubRecipeFormulaDialog> {
         children: [
           Container(
             padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(color: Colors.deepPurple.shade50, borderRadius: BorderRadius.circular(10)),
-            child: Icon(Icons.soup_kitchen_rounded, color: Colors.deepPurple.shade700),
+            decoration: BoxDecoration(color: Colors.blue.shade50, borderRadius: BorderRadius.circular(10)),
+            child: Icon(Icons.soup_kitchen_rounded, color: Colors.blue.shade800),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -1999,13 +3077,12 @@ class _SubRecipeFormulaDialogState extends State<_SubRecipeFormulaDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // BATCH YIELD & COST SUMMARY BAR
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: Colors.deepPurple.shade50,
+                  color: Colors.blue.shade50,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.deepPurple.shade200),
+                  border: Border.all(color: Colors.blue.shade200),
                 ),
                 child: Row(
                   children: [
@@ -2027,7 +3104,7 @@ class _SubRecipeFormulaDialogState extends State<_SubRecipeFormulaDialog> {
                     const SizedBox(width: 8),
                     ElevatedButton(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.deepPurple.shade700,
+                        backgroundColor: Colors.blue.shade800,
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
                       ),
@@ -2040,12 +3117,12 @@ class _SubRecipeFormulaDialogState extends State<_SubRecipeFormulaDialog> {
                       children: [
                         Text(
                           '1 Batch Cost: \$${totalBatchCost.toStringAsFixed(2)}',
-                          style: TextStyle(fontSize: 12, color: Colors.deepPurple.shade900, fontWeight: FontWeight.w600),
+                          style: TextStyle(fontSize: 12, color: Colors.blue.shade900, fontWeight: FontWeight.w600),
                         ),
                         const SizedBox(height: 4),
                         Text(
                           'Resulting Cost: \$${unitCost.toStringAsFixed(4)} / $_abbr',
-                          style: TextStyle(fontSize: 14, color: Colors.green.shade800, fontWeight: FontWeight.bold),
+                          style: TextStyle(fontSize: 14, color: Colors.green.shade700, fontWeight: FontWeight.bold),
                         ),
                       ],
                     ),
@@ -2053,7 +3130,6 @@ class _SubRecipeFormulaDialogState extends State<_SubRecipeFormulaDialog> {
                 ),
               ),
               const SizedBox(height: 16),
-
               const Text(
                 'Raw Ingredients Required for 1 Batch',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
@@ -2101,7 +3177,7 @@ class _SubRecipeFormulaDialogState extends State<_SubRecipeFormulaDialog> {
                   const SizedBox(width: 10),
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.green.shade700,
+                      backgroundColor: Colors.green.shade600,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                     ),
@@ -2112,7 +3188,6 @@ class _SubRecipeFormulaDialogState extends State<_SubRecipeFormulaDialog> {
                 ],
               ),
               const SizedBox(height: 12),
-
               Container(
                 height: 200,
                 decoration: BoxDecoration(
@@ -2149,7 +3224,7 @@ class _SubRecipeFormulaDialogState extends State<_SubRecipeFormulaDialog> {
                         children: [
                           Text(
                             '\$${lineCost.toStringAsFixed(2)}',
-                            style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.blue),
+                            style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blue.shade800),
                           ),
                           const SizedBox(width: 8),
                           IconButton(
@@ -2171,7 +3246,7 @@ class _SubRecipeFormulaDialogState extends State<_SubRecipeFormulaDialog> {
         if (_formulaItems.isNotEmpty)
           ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.deepPurple.shade700,
+              backgroundColor: Colors.blue.shade800,
               foregroundColor: Colors.white,
             ),
             onPressed: widget.onCookNow,
@@ -2183,9 +3258,6 @@ class _SubRecipeFormulaDialogState extends State<_SubRecipeFormulaDialog> {
   }
 }
 
-// ============================================================================
-// DIALOG 2: PRODUCE / COOK BATCH DIALOG (DEDUCT RAW STOCK -> ADD PREP STOCK)
-// ============================================================================
 class _ProduceBatchDialog extends StatefulWidget {
   final Map<String, dynamic> subRecipe;
   final VoidCallback onProduced;
@@ -2252,7 +3324,7 @@ class _ProduceBatchDialogState extends State<_ProduceBatchDialog> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', '')), backgroundColor: Colors.red.shade700),
+          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', '')), backgroundColor: Colors.red.shade600),
         );
       }
     } finally {
@@ -2278,8 +3350,8 @@ class _ProduceBatchDialogState extends State<_ProduceBatchDialog> {
         children: [
           Container(
             padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(color: Colors.deepPurple.shade50, borderRadius: BorderRadius.circular(10)),
-            child: Icon(Icons.soup_kitchen_rounded, color: Colors.deepPurple.shade700),
+            decoration: BoxDecoration(color: Colors.blue.shade50, borderRadius: BorderRadius.circular(10)),
+            child: Icon(Icons.soup_kitchen_rounded, color: Colors.blue.shade800),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -2364,7 +3436,7 @@ class _ProduceBatchDialogState extends State<_ProduceBatchDialog> {
                         dense: true,
                         leading: Icon(
                           enough ? Icons.check_circle : Icons.error,
-                          color: enough ? Colors.green.shade700 : Colors.red.shade700,
+                          color: enough ? Colors.green.shade600 : Colors.red.shade600,
                           size: 20,
                         ),
                         title: Text(r['ingredient_name'], style: const TextStyle(fontWeight: FontWeight.w600)),
@@ -2373,7 +3445,7 @@ class _ProduceBatchDialogState extends State<_ProduceBatchDialog> {
                           '-${needed.toStringAsFixed(2)} ${r['abbreviation']}',
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
-                            color: enough ? Colors.red.shade700 : Colors.red.shade900,
+                            color: enough ? Colors.red.shade600 : Colors.red.shade800,
                           ),
                         ),
                       );
@@ -2384,9 +3456,9 @@ class _ProduceBatchDialogState extends State<_ProduceBatchDialog> {
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: hasShortage ? Colors.red.shade50 : Colors.deepPurple.shade50,
+                  color: hasShortage ? Colors.red.shade50 : Colors.blue.shade50,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: hasShortage ? Colors.red.shade200 : Colors.deepPurple.shade200),
+                  border: Border.all(color: hasShortage ? Colors.red.shade200 : Colors.blue.shade200),
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2397,13 +3469,13 @@ class _ProduceBatchDialogState extends State<_ProduceBatchDialog> {
                           : 'Prepared Yield Added: +${totalProduced.toStringAsFixed(2)} $_abbr',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
-                        color: hasShortage ? Colors.red.shade900 : Colors.deepPurple.shade900,
+                        color: hasShortage ? Colors.red.shade900 : Colors.blue.shade900,
                       ),
                     ),
                     if (!hasShortage)
                       Text(
                         'New Total: ${((double.tryParse(widget.subRecipe['current_stock'].toString()) ?? 0.0) + totalProduced).toStringAsFixed(2)} $_abbr',
-                        style: TextStyle(fontWeight: FontWeight.bold, color: Colors.green.shade800),
+                        style: TextStyle(fontWeight: FontWeight.bold, color: Colors.green.shade700),
                       ),
                   ],
                 ),
@@ -2416,7 +3488,7 @@ class _ProduceBatchDialogState extends State<_ProduceBatchDialog> {
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
         ElevatedButton.icon(
           style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.deepPurple.shade700,
+            backgroundColor: Colors.blue.shade800,
             foregroundColor: Colors.white,
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
           ),

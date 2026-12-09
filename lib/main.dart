@@ -22,13 +22,44 @@ class WaiterMobileApp extends StatelessWidget {
         (defaultTargetPlatform == TargetPlatform.windows ||
             defaultTargetPlatform == TargetPlatform.macOS);
 
+    final colorScheme = ColorScheme.fromSeed(
+      seedColor: const Color(0xFF1E40AF),
+      brightness: Brightness.light,
+    ).copyWith(
+      primary: const Color(0xFF1E40AF),
+      onPrimary: Colors.white,
+      surface: const Color(0xFFFFFFFF),
+      onSurface: const Color(0xFF0F172A),
+      surfaceContainerHighest: const Color(0xFFF1F5F9),
+      outline: const Color(0xFFCBD5E1),
+    );
+
     return MaterialApp(
       navigatorKey: AppNavigation.navigatorKey,
       title: 'POS System',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        primarySwatch: Colors.blue,
         useMaterial3: true,
+        brightness: Brightness.light,
+        colorScheme: colorScheme,
+        scaffoldBackgroundColor: const Color(0xFFF8FAFC),
+        canvasColor: const Color(0xFFFFFFFF),
+        focusColor: const Color(0xFFEFF6FF),
+        hoverColor: const Color(0xFFF1F5F9),
+        highlightColor: const Color(0xFFE2E8F0),
+        dropdownMenuTheme: DropdownMenuThemeData(
+          menuStyle: MenuStyle(
+            backgroundColor: WidgetStateProperty.all(const Color(0xFFFFFFFF)),
+            surfaceTintColor: WidgetStateProperty.all(Colors.transparent),
+            elevation: WidgetStateProperty.all(6),
+            shape: WidgetStateProperty.all(
+              RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+                side: const BorderSide(color: Color(0xFFE2E8F0)),
+              ),
+            ),
+          ),
+        ),
       ),
 
       // Handle URL path navigation for web requests (e.g. /cocina)

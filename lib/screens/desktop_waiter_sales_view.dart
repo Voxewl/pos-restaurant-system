@@ -299,6 +299,194 @@ class _DesktopWaiterSalesViewState extends State<DesktopWaiterSalesView> {
     );
   }
 
+  Widget _miniStat(
+      String label,
+      String value, {
+        Color valueColor = _inkPrimary,
+      }) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: _bgSlate,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: _borderSoft),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(fontSize: 11, color: _inkSecondary),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: valueColor,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  bool _isDrinkCategory(Map<String, dynamic> item) {
+    final cat = (item['category_name'] ?? '').toString().toLowerCase();
+    final name =
+    (item['item_name'] ?? item['name'] ?? '').toString().toLowerCase();
+    return cat.contains('drink') ||
+        cat.contains('beverage') ||
+        cat.contains('cocktail') ||
+        cat.contains('bar') ||
+        cat.contains('soda') ||
+        cat.contains('beer') ||
+        cat.contains('wine') ||
+        cat.contains('coffee') ||
+        name.contains('beer') ||
+        name.contains('margarita') ||
+        name.contains('soda') ||
+        name.contains('coffee');
+  }
+
+  void _showSoldItemsDrillDownDialog({
+    required String waiterName,
+    required String filterLabel, // 'Food', 'Drinks', or 'All Sold'
+    required List<dynamic> items,
+  }) {
+    double sectionRevenue = 0;
+    int sectionQty = 0;
+    for (final raw in items) {
+      final map = Map<String, dynamic>.from(raw as Map);
+      sectionQty += int.tryParse((map['total_qty'] ?? 0).toString()) ?? 0;
+      sectionRevenue +=
+          double.tryParse((map['item_revenue'] ?? 0).toString()) ?? 0.0;
+    }
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: _borderSoft),
+        ),
+        title: Row(
+          children: [
+            Icon(
+              filterLabel == 'Drinks'
+                  ? Icons.local_bar_rounded
+                  : filterLabel == 'Food'
+                  ? Icons.restaurant_rounded
+                  : Icons.receipt_long_rounded,
+              color: _accentDark,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '$waiterName — $filterLabel Sold ($_periodLabel)',
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: _inkPrimary,
+                    ),
+                  ),
+                  Text(
+                    '$sectionQty units sold  •  \$${sectionRevenue.toStringAsFixed(2)}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: _inkSecondary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 480,
+          child: items.isEmpty
+              ? Container(
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: _bgSlate,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: _borderSoft),
+            ),
+            child: Center(
+              child: Text(
+                'No $filterLabel items recorded for $_periodLabel.',
+                style: const TextStyle(color: _inkSecondary),
+              ),
+            ),
+          )
+              : Container(
+            decoration: BoxDecoration(
+              border: Border.all(color: _borderSoft),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 320),
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                itemCount: items.length,
+                separatorBuilder: (_, __) => const Divider(height: 1),
+                itemBuilder: (_, idx) {
+                  final item =
+                  Map<String, dynamic>.from(items[idx] as Map);
+                  final int qty =
+                      int.tryParse((item['total_qty'] ?? 0).toString()) ??
+                          0;
+                  final double rev = double.tryParse(
+                      (item['item_revenue'] ?? 0).toString()) ??
+                      0.0;
+                  return ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      (item['item_name'] ?? 'Item').toString(),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: _inkPrimary,
+                      ),
+                    ),
+                    subtitle: Text(
+                      (item['category_name'] ?? 'General').toString(),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: _inkSecondary,
+                      ),
+                    ),
+                    trailing: Text(
+                      '$qty sold  •  \$${rev.toStringAsFixed(2)}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: _inkPrimary,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   // --- WAITER DETAILS & PIN DIALOG ---
   Future<void> _showWaiterDetailsDialog(Map<String, dynamic> waiter) async {
     final String displayName =
@@ -361,7 +549,10 @@ class _DesktopWaiterSalesViewState extends State<DesktopWaiterSalesView> {
               if (waiterId != null)
                 IconButton(
                   tooltip: 'Delete Waiter',
-                  icon: Icon(Icons.delete_outline_rounded, color: Colors.red.shade600),
+                  icon: Icon(
+                    Icons.delete_outline_rounded,
+                    color: Colors.red.shade600,
+                  ),
                   onPressed: () async {
                     final confirm = await showDialog<bool>(
                       context: ctx,
@@ -412,18 +603,21 @@ class _DesktopWaiterSalesViewState extends State<DesktopWaiterSalesView> {
             ],
           ),
           content: SizedBox(
-            width: 490,
+            width: 510,
             child: FutureBuilder<Map<String, dynamic>>(
-              future: ApiService.fetchWaiterDetails(
-                displayName,
-                period: _selectedPeriod,
-                customDate: _customDate != null ? _formatDate(_customDate!) : null,
-              ),
-              builder: (context, snapshot) {
-                return Column(
+            future: ApiService.fetchWaiterDetails(
+              displayName,
+              period: _selectedPeriod,
+              customDate:
+              _customDate != null ? _formatDate(_customDate!) : null,
+            ),
+            builder: (context, snapshot) {
+              return SingleChildScrollView(
+                child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // PIN Bar
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
@@ -475,7 +669,8 @@ class _DesktopWaiterSalesViewState extends State<DesktopWaiterSalesView> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 14),
+
                     if (snapshot.connectionState == ConnectionState.waiting)
                       const Center(
                         child: Padding(
@@ -491,19 +686,74 @@ class _DesktopWaiterSalesViewState extends State<DesktopWaiterSalesView> {
                     else ...[
                         Builder(
                           builder: (_) {
-                            final summary = snapshot.data?['summary'] ?? {};
+                            final data = snapshot.data ?? {};
+                            final summary = Map<String, dynamic>.from(
+                              (data['summary'] as Map?) ?? {},
+                            );
                             final List<dynamic> items =
-                                snapshot.data?['items'] ?? [];
+                                (data['items'] as List?) ?? [];
+
                             final double rev = double.tryParse(
-                                (summary['total_revenue'] ?? 0).toString()) ??
+                                (summary['total_revenue'] ?? 0)
+                                    .toString()) ??
                                 0.0;
                             final double avg = double.tryParse(
                                 (summary['avg_ticket'] ?? 0).toString()) ??
                                 0.0;
+                            final int canceledCount = int.tryParse(
+                                (summary['canceled_items'] ??
+                                    summary['canceled_orders'] ??
+                                    data['canceled_count'] ??
+                                    waiter['canceled_items'] ??
+                                    waiter['canceled_orders'] ??
+                                    0)
+                                    .toString()) ??
+                                0;
+
+                            // Separate items into Food vs Drinks
+                            final List<dynamic> drinkItems = [];
+                            final List<dynamic> foodItems = [];
+                            int foodTotalQty = 0;
+                            int drinkTotalQty = 0;
+                            Map<String, dynamic>? topFood;
+                            Map<String, dynamic>? topDrink;
+                            int maxFoodQty = -1;
+                            int maxDrinkQty = -1;
+
+                            for (final raw in items) {
+                              final item =
+                              Map<String, dynamic>.from(raw as Map);
+                              final int qty = int.tryParse(
+                                  (item['total_qty'] ?? 0).toString()) ??
+                                  0;
+                              if (_isDrinkCategory(item)) {
+                                drinkItems.add(item);
+                                drinkTotalQty += qty;
+                                if (qty > maxDrinkQty) {
+                                  maxDrinkQty = qty;
+                                  topDrink = item;
+                                }
+                              } else {
+                                foodItems.add(item);
+                                foodTotalQty += qty;
+                                if (qty > maxFoodQty) {
+                                  maxFoodQty = qty;
+                                  topFood = item;
+                                }
+                              }
+                            }
+
+                            final String topFoodName = topFood != null
+                                ? '${topFood['item_name']} ($maxFoodQty)'
+                                : 'None';
+                            final String topDrinkName = topDrink != null
+                                ? '${topDrink['item_name']} ($maxDrinkQty)'
+                                : 'None';
 
                             return Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
+                                // Row 1: Closed Orders, Revenue, Avg Ticket, Canceled
                                 Row(
                                   children: [
                                     Expanded(
@@ -512,32 +762,216 @@ class _DesktopWaiterSalesViewState extends State<DesktopWaiterSalesView> {
                                         '${summary['closed_orders'] ?? 0}',
                                       ),
                                     ),
-                                    const SizedBox(width: 10),
+                                    const SizedBox(width: 8),
                                     Expanded(
                                       child: _miniStat(
-                                        'Revenue ($_periodLabel)',
+                                        'Revenue',
                                         '\$${rev.toStringAsFixed(2)}',
                                       ),
                                     ),
-                                    const SizedBox(width: 10),
+                                    const SizedBox(width: 8),
                                     Expanded(
                                       child: _miniStat(
                                         'Avg Ticket',
                                         '\$${avg.toStringAsFixed(2)}',
                                       ),
                                     ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: _miniStat(
+                                        'Canceled',
+                                        '$canceledCount',
+                                        valueColor: canceledCount > 0
+                                            ? Colors.red.shade700
+                                            : _inkPrimary,
+                                      ),
+                                    ),
                                   ],
                                 ),
-                                const SizedBox(height: 18),
-                                Text(
-                                  'Top Sold Items ($_periodLabel)',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 14,
-                                    color: _inkPrimary,
-                                  ),
+                                const SizedBox(height: 14),
+
+                                // Clickable Top Food & Top Drink Buttons
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(10),
+                                        onTap: () =>
+                                            _showSoldItemsDrillDownDialog(
+                                              waiterName: displayName,
+                                              filterLabel: 'Food',
+                                              items: foodItems,
+                                            ),
+                                        child: Container(
+                                          padding: const EdgeInsets.all(12),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFFFF7ED),
+                                            borderRadius:
+                                            BorderRadius.circular(10),
+                                            border: Border.all(
+                                              color: const Color(0xFFFED7AA),
+                                            ),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              const Icon(
+                                                Icons.restaurant_rounded,
+                                                size: 18,
+                                                color: Color(0xFFC2410C),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                                  children: [
+                                                    const Text(
+                                                      'Top Food (Tap for all)',
+                                                      style: TextStyle(
+                                                        fontSize: 11,
+                                                        fontWeight:
+                                                        FontWeight.w600,
+                                                        color:
+                                                        Color(0xFF9A3412),
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 2),
+                                                    Text(
+                                                      topFoodName,
+                                                      overflow:
+                                                      TextOverflow.ellipsis,
+                                                      style: const TextStyle(
+                                                        fontSize: 13,
+                                                        fontWeight:
+                                                        FontWeight.w700,
+                                                        color: _inkPrimary,
+                                                      ),
+                                                    ),
+                                                    Text(
+                                                      '$foodTotalQty food sold',
+                                                      style: const TextStyle(
+                                                        fontSize: 11,
+                                                        color: _inkSecondary,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              const Icon(
+                                                Icons.chevron_right_rounded,
+                                                size: 18,
+                                                color: Color(0xFF9A3412),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(10),
+                                        onTap: () =>
+                                            _showSoldItemsDrillDownDialog(
+                                              waiterName: displayName,
+                                              filterLabel: 'Drinks',
+                                              items: drinkItems,
+                                            ),
+                                        child: Container(
+                                          padding: const EdgeInsets.all(12),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFEFF6FF),
+                                            borderRadius:
+                                            BorderRadius.circular(10),
+                                            border: Border.all(
+                                              color: const Color(0xFFBFDBFE),
+                                            ),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              const Icon(
+                                                Icons.local_bar_rounded,
+                                                size: 18,
+                                                color: Color(0xFF1D4ED8),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                                  children: [
+                                                    const Text(
+                                                      'Top Drink (Tap for all)',
+                                                      style: TextStyle(
+                                                        fontSize: 11,
+                                                        fontWeight:
+                                                        FontWeight.w600,
+                                                        color:
+                                                        Color(0xFF1E40AF),
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 2),
+                                                    Text(
+                                                      topDrinkName,
+                                                      overflow:
+                                                      TextOverflow.ellipsis,
+                                                      style: const TextStyle(
+                                                        fontSize: 13,
+                                                        fontWeight:
+                                                        FontWeight.w700,
+                                                        color: _inkPrimary,
+                                                      ),
+                                                    ),
+                                                    Text(
+                                                      '$drinkTotalQty drinks sold',
+                                                      style: const TextStyle(
+                                                        fontSize: 11,
+                                                        color: _inkSecondary,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              const Icon(
+                                                Icons.chevron_right_rounded,
+                                                size: 18,
+                                                color: Color(0xFF1E40AF),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                const SizedBox(height: 8),
+                                const SizedBox(height: 16),
+
+                                // All Sold Items List (also clickable for full day breakdown)
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        'Sold Items ($_periodLabel)',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 14,
+                                          color: _inkPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                    if (items.isNotEmpty)
+                                      TextButton(
+                                        onPressed: () =>
+                                            _showSoldItemsDrillDownDialog(
+                                              waiterName: displayName,
+                                              filterLabel: 'All Sold',
+                                              items: items,
+                                            ),
+                                        child: const Text('View Full Day'),
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
                                 if (items.isEmpty)
                                   Container(
                                     width: double.infinity,
@@ -549,7 +983,8 @@ class _DesktopWaiterSalesViewState extends State<DesktopWaiterSalesView> {
                                     ),
                                     child: Text(
                                       'No closed sales items recorded for $_periodLabel.',
-                                      style: const TextStyle(color: _inkSecondary),
+                                      style:
+                                      const TextStyle(color: _inkSecondary),
                                     ),
                                   )
                                 else
@@ -560,7 +995,7 @@ class _DesktopWaiterSalesViewState extends State<DesktopWaiterSalesView> {
                                     ),
                                     child: ConstrainedBox(
                                       constraints:
-                                      const BoxConstraints(maxHeight: 220),
+                                      const BoxConstraints(maxHeight: 200),
                                       child: ListView.separated(
                                         shrinkWrap: true,
                                         padding: const EdgeInsets.symmetric(
@@ -571,10 +1006,12 @@ class _DesktopWaiterSalesViewState extends State<DesktopWaiterSalesView> {
                                         const Divider(height: 1),
                                         itemBuilder: (_, idx) {
                                           final item = items[idx];
-                                          final double itemRev = double.tryParse(
-                                              (item['item_revenue'] ?? 0)
-                                                  .toString()) ??
-                                              0.0;
+                                          final double itemRev =
+                                              double.tryParse(
+                                                  (item['item_revenue'] ??
+                                                      0)
+                                                      .toString()) ??
+                                                  0.0;
                                           return ListTile(
                                             dense: true,
                                             contentPadding: EdgeInsets.zero,
@@ -586,7 +1023,8 @@ class _DesktopWaiterSalesViewState extends State<DesktopWaiterSalesView> {
                                               ),
                                             ),
                                             subtitle: Text(
-                                              item['category_name'] ?? 'General',
+                                              item['category_name'] ??
+                                                  'General',
                                               style: const TextStyle(
                                                 color: _inkSecondary,
                                                 fontSize: 12,
@@ -610,8 +1048,9 @@ class _DesktopWaiterSalesViewState extends State<DesktopWaiterSalesView> {
                         ),
                       ],
                   ],
-                );
-              },
+                ),
+              );
+            },
             ),
           ),
           actions: [
@@ -621,35 +1060,6 @@ class _DesktopWaiterSalesViewState extends State<DesktopWaiterSalesView> {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _miniStat(String label, String value) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: _bgSlate,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: _borderSoft),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(fontSize: 11, color: _inkSecondary),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: _inkPrimary,
-            ),
-          ),
-        ],
       ),
     );
   }
